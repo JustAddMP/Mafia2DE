@@ -225,7 +225,8 @@ Coop::Info Coop::GetInfo() {
         row.ready = s.lobby.Ready(player.id);
         if (player.id < game::bay::kSlots) {
             const auto& actor = s.sync.View().actors[player.id];
-            row.character = !actor ? "WAITING" : actor->seat ? "VEHICLE" : "ON FOOT";
+            row.character = !actor ? "WAITING" : actor->seat == 1 ? "DRIVER" : actor->seat == 5 ? "VEHICLE" :
+                            actor->seat ? "PASSENGER" : actor->stealth ? "STEALTH" : "ON FOOT";
         }
         row.pingMs = static_cast<int>(player.rttMs);
         i.players.push_back(row);

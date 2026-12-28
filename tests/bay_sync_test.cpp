@@ -15,20 +15,25 @@ using namespace net;
 #define CHECK(x) do { if (!(x)) { std::printf("failed line %d: %s\n", __LINE__, #x); return 1; } } while (false)
 
 int main(int argc, char** argv) {
-    const auto sample = Mailbox::Decode("42 5 1 10 20 30 0 1 0 OK", 42);
+    const auto sample = Mailbox::Decode("42 5 1 10 20 30 0 1 0 0 0 OK", 42);
     CHECK(sample && sample->seat == 1 && sample->part == 5);
-    CHECK(!Mailbox::Decode("41 5 1 10 20 30 0 1 0 OK", 42));
+    CHECK(!Mailbox::Decode("41 5 1 10 20 30 0 1 0 0 0 OK", 42));
     CHECK(!Mailbox::Decode("42 5 1 10 20 30 0 1 0", 42));
-    CHECK(!Mailbox::Decode("42 5 1 10 20 30 0 1 0 OK extra", 42));
-    CHECK(!Mailbox::Decode("42 5 1 nan 20 30 0 1 0 OK", 42));
-    CHECK(!Mailbox::Decode("42 5 7 10 20 30 0 1 0 OK", 42));
+    CHECK(!Mailbox::Decode("42 5 1 10 20 30 0 1 0 0 0 OK extra", 42));
+    CHECK(!Mailbox::Decode("42 5 1 nan 20 30 0 1 0 0 0 OK", 42));
+    CHECK(!Mailbox::Decode("42 5 7 10 20 30 0 1 0 0 0 OK", 42));
+    CHECK(!Mailbox::Decode("42 1 1 0 0 0 0 1 0 3 0 OK", 42));
+    CHECK(!Mailbox::Decode("42 1 0 0 0 0 0 1 0 1 0 OK", 42));
+    CHECK(!Mailbox::Decode("42 1 0 0 0 0 0 1 0 0 2 OK", 42));
+    const auto passenger = Mailbox::Decode("42 1 2 0 0 0 0 1 0 2 0 OK", 42, 1);
+    CHECK(passenger && passenger->vehicle == 3);
     Mailbox box;
     auto base = std::string("out/bridge-test-") + std::to_string(GetCurrentProcessId());
     box.Configure(base);
     box.Reset();
     CHECK(box.Publish(0, {}));
     CHECK(!box.Publish(0, {}));
-    { std::ofstream out(base + ".out"); out << "1 5 1 10 20 30 0 1 0 OK"; }
+    { std::ofstream out(base + ".out"); out << "1 5 1 10 20 30 0 1 0 0 0 OK"; }
     CHECK(!box.Read(0));
     { std::ofstream out(base + ".out", std::ios::app); out << '\n'; }
     CHECK(box.Read(0.1) && !box.Read(0.2));
@@ -105,7 +110,7 @@ int main(int argc, char** argv) {
     CHECK(until([&] { return client.View().actors[1] && client.View().part == 5; }));
     CHECK(client.View().actors[1]->pos == foot.pos && client.View().actors[0]->seat == 1);
     CHECK(two.Join(address) && until([&] { return two.IsActive() && newcomer.View().actors[1]; }));
-    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 11 22 33 0 1 0\n");
+    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 1 0 1 11 22 33 0 1 0 0 0 0\n");
     ByteWriter forged;
     WriteInput(forged, 1, *sample);
     CHECK(one.Broadcast(kFrame, forged.Span(), Reliability::Unreliable));
@@ -115,6 +120,37 @@ int main(int argc, char** argv) {
     newcomer.Tick(two, now, sample);
     CHECK(until([&] { return client.View().actors[2].has_value(); }));
     CHECK(server.View().actors[1]->pos[0] == 11 && server.View().part == 5);
+    auto ride = *sample;
+    ride.seat = 2;
+    ride.vehicle = 1;
+    ride.pos[0] = 9000;  // a rider cannot supply a transform
+    client.Tick(one, now, ride);
+    CHECK(until([&] { return newcomer.View().actors[1]->seat == 2; }));
+    CHECK(server.View().actors[1]->pos == sample->pos);
+    newcomer.Tick(two, now, ride);  // same seat
+    foot.pos[0] = 11;
+    foot.stealth = 1;
+    server.Tick(host, now, sample);
+    CHECK(until([&] { return server.View().actors[2]->seat == 1 && client.View().actors[1]->seat == 2; }));
+    auto car = *sample;
+    car.pos[0] += 4;
+    server.Tick(host, now, car);
+    CHECK(until([&] { return newcomer.View().actors[1]->pos == car.pos; }));
+    CHECK(server.View().actors[2]->vehicle == 3);
+    ride.seat = 3;
+    newcomer.Tick(two, now, ride);
+    CHECK(until([&] { return client.View().actors[2]->seat == 3; }));
+    ride.seat = 1;
+    newcomer.Tick(two, now, ride);  // cannot take over a driver's car
+    client.Tick(one, now, foot);
+    CHECK(until([&] { return newcomer.View().actors[1]->stealth == 1; }));
+    CHECK(server.View().actors[2]->seat == 3);
+    ride.seat = 2;
+    newcomer.Tick(two, now, ride);  // vacated seat can be claimed
+    CHECK(until([&] { return client.View().actors[2]->seat == 2; }));
+    server.Tick(host, now, foot);  // driver left the vehicle
+    CHECK(until([&] { return !client.View().actors[2]->vehicle; }));
+    CHECK(!server.View().actors[2]->seat);
     CHECK(host.Kick(2));
     CHECK(until([&] { return !client.View().actors[2]; }));
     now += kTimeout + 1;

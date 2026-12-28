@@ -104,6 +104,8 @@ const char kStartSync[] = R"lua(      if io then
             jamPart = game.datastore:GetNumber("missionPart")
             if jamPart < 1 then jamPart = 1 end
             if jamPart > 6 then jamPart = 1 end
+            jamFirst = {}
+            jamSecond = {}
             DelayBuffer:Insert(JamPoll, {self}, 50, 1, false)
           end
         end
@@ -118,6 +120,8 @@ function JamVehicle(actor)
       if owner.GetActualPlayerSeatIndex then
         local index = owner:GetActualPlayerSeatIndex()
         if index then
+          if owner == game.entitywrapper:GetEntityByName("Hunter") then jamProxy = 1 end
+          if owner == game.entitywrapper:GetEntityByName("Escaper") then jamProxy = 2 end
           jamSeat = 5
           if index > 0 then
             if index <= 4 then jamSeat = index end
@@ -128,14 +132,23 @@ function JamVehicle(actor)
   end
 end
 
+function JamStealth(actor)
+  if actor.IsStealthMove then
+    if actor:IsStealthMove() then jamStealth = 1 end
+  end
+end
+
 function JamLocal(token)
   local actor = game.game:GetActivePlayer()
   if actor == nil then return end
   jamSeat = 0
+  jamProxy = 0
+  jamStealth = 0
   jamOwner = nil
   if pcall(JamVehicle, actor) then
     if jamSeat > 0 then actor = jamOwner end
   end
+  if jamSeat == 0 then pcall(JamStealth, actor) end
   local p = actor:GetPos()
   local dx = 0
   local dy = 1
@@ -148,8 +161,8 @@ function JamLocal(token)
       dz = d.z
     end
   end
-  local line = string.format("%d %d %d %.6f %.6f %.6f %.6f %.6f %.6f OK\n", token, jamPart, jamSeat,
-    p.x, p.y, p.z, dx, dy, dz)
+  local line = string.format("%d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %d %d OK\n", token, jamPart, jamSeat,
+    p.x, p.y, p.z, dx, dy, dz, jamProxy, jamStealth)
   local out = io.open("@PATH@.out", "wb")
   if out then
     out:write(line)
@@ -157,44 +170,105 @@ function JamLocal(token)
   end
 end
 
-function JamPlace(previous, person, vehicle, mode, x, y, z, dx, dy, dz)
-  if jamOwner then
-    if previous == jamOwner then return nil end
-  end
-  if mode == 0 then
-    if previous then previous:Deactivate() end
-    return nil
-  end
-  local name = person
-  if mode == 2 then name = vehicle end
-  local entity = game.entitywrapper:GetEntityByName(name)
-  if entity == nil then return previous end
-  if entity == jamOwner then return previous end
-  if previous ~= entity then
-    if previous then previous:Deactivate() end
-  end
-  local p = Math:newVector()
-  p:set(x, y, z)
-  entity:SetPos(p)
-  if previous ~= entity then entity:Activate() end
-  if entity.SetDir then
-    local d = Math:newVector()
-    d:set(dx, dy, dz)
-    pcall(entity.SetDir, entity, d)
-  end
-  return entity
+function JamRead(file, state, person, vehicle)
+  state.mode = file:read("*n")
+  state.x = file:read("*n")
+  state.y = file:read("*n")
+  state.z = file:read("*n")
+  state.dx = file:read("*n")
+  state.dy = file:read("*n")
+  state.dz = file:read("*n")
+  state.seat = file:read("*n")
+  state.proxy = file:read("*n")
+  state.stealth = file:read("*n")
+  state.actor = game.entitywrapper:GetEntityByName(person)
+  state.car = game.entitywrapper:GetEntityByName(vehicle)
 end
 
-function JamSlot(file, previous, person, vehicle)
-  local mode = file:read("*n")
-  local x = file:read("*n")
-  local y = file:read("*n")
-  local z = file:read("*n")
-  local dx = file:read("*n")
-  local dy = file:read("*n")
-  local dz = file:read("*n")
-  if dz == nil then return previous end
-  return JamPlace(previous, person, vehicle, mode, x, y, z, dx, dy, dz)
+function JamRelease(state)
+  state.target = nil
+  if state.seat > 0 then
+    if state.seat <= 4 then
+      if state.proxy == 1 then state.target = jamFirst.car end
+      if state.proxy == 2 then state.target = jamSecond.car end
+    end
+  end
+  if state.ride then
+    if state.ride == state.target then
+      if state.lastSeat == state.seat then return end
+    end
+    local actor = state.actor
+    if actor then
+      if actor.GetInOutCar then pcall(actor.GetInOutCar, actor, state.ride, state.lastSeat, false, false) end
+    end
+    state.ride = nil
+  end
+end
+
+function JamMove(state, entity)
+  local p = Math:newVector()
+  p:set(state.x, state.y, state.z)
+  entity:SetPos(p)
+  if entity.SetDir then
+    local d = Math:newVector()
+    d:set(state.dx, state.dy, state.dz)
+    pcall(entity.SetDir, entity, d)
+  end
+end
+
+function JamCar(state)
+  local car = state.car
+  if car == nil then return end
+  if car == jamOwner then return end
+  if state.mode == 2 then
+    JamMove(state, car)
+    if state.driving == nil then
+      car:Activate()
+      state.driving = true
+    end
+  elseif state.driving then
+    car:Deactivate()
+    state.driving = nil
+  end
+end
+
+function JamActor(state)
+  local actor = state.actor
+  if actor == nil then return end
+  if actor == game.game:GetActivePlayer() then return end
+  if state.ride then return end
+  if state.mode == 1 then
+    JamMove(state, actor)
+    if state.visible == nil then actor:Activate() end
+    state.visible = true
+    if state.pose ~= state.stealth then
+      if actor.SetStealthMove then
+        local crouch = false
+        if state.stealth == 1 then crouch = true end
+        pcall(actor.SetStealthMove, actor, crouch)
+      end
+      state.pose = state.stealth
+    end
+    return
+  end
+  if state.target then
+    if state.target ~= jamOwner then
+      if actor.GetInOutCar then
+        if state.visible == nil then actor:Activate() end
+        state.visible = true
+        if pcall(actor.GetInOutCar, actor, state.target, state.seat, true, false) then
+          state.ride = state.target
+          state.lastSeat = state.seat
+          return
+        end
+      end
+    end
+  end
+  if state.visible then
+    actor:Deactivate()
+    state.visible = nil
+    state.pose = nil
+  end
 end
 
 function JamPresent(file)
@@ -203,8 +277,15 @@ function JamPresent(file)
 @PRESETS@
     jamWeather = part
   end
-  jamFirst = JamSlot(file, jamFirst, "Joe", "Hunter")
-  jamSecond = JamSlot(file, jamSecond, "Henry", "Escaper")
+  JamRead(file, jamFirst, "Joe", "Hunter")
+  JamRead(file, jamSecond, "Henry", "Escaper")
+  if jamSecond.stealth == nil then return end
+  pcall(JamRelease, jamFirst)
+  pcall(JamRelease, jamSecond)
+  pcall(JamCar, jamFirst)
+  pcall(JamCar, jamSecond)
+  pcall(JamActor, jamFirst)
+  pcall(JamActor, jamSecond)
 end
 
 function JamPoll(self)

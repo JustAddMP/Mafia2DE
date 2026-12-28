@@ -13,6 +13,8 @@ constexpr double kTimeout = 2.5;
 struct Sample {
     uint8_t part = 1;  // native Free Ride part, 1..6
     uint8_t seat = 0;  // 0 on foot, 1..4 native seat, 5 car with no seat reading
+    uint8_t vehicle = 0;  // driver ID + 1 in snapshots. Zero requests a private proxy for this sender.
+    uint8_t stealth = 0;
     std::array<float, 3> pos{}, dir{0, 1, 0};
 };
 
@@ -32,6 +34,7 @@ class Sync {
     double clock_ = 0, sendAt_ = 0, received_ = -1;
     bool dirty_ = false;
     bool Input(net::PlayerId id, net::ByteReader& r);
+    void RefreshPassengers(net::PlayerId driver);
     void Frame(net::ByteReader& r);
 public:
     void Attach(net::Session& session);
@@ -45,6 +48,7 @@ public:
 // The mission echoes its command token, so incomplete writes, repeats and old sessions cannot advance the world.
 class Mailbox {
     std::string base_;
+    net::PlayerId local_ = 0;
     unsigned token_ = 0;
     double pollAt_ = 0;
     bool pending_ = false;
@@ -54,7 +58,7 @@ public:
     void Reset();
     std::optional<Sample> Read(double now);
     bool Publish(net::PlayerId local, const Scene& scene);
-    static std::optional<Sample> Decode(const std::string& line, unsigned token);
+    static std::optional<Sample> Decode(const std::string& line, unsigned token, net::PlayerId local = 0);
     static std::string Encode(unsigned token, net::PlayerId local, const Scene& scene);
 };
 Mailbox& Channel();

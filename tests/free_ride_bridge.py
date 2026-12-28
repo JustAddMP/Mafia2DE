@@ -27,6 +27,18 @@ function actor()
     GetDir=function(self) return self.dir or {x=0,y=1,z=0} end,
     SetDir=function(self,p) self.dir=p end,
     GetOwner=function(self) return self.car end,
+    IsStealthMove=function(self) return self.stealth end,
+    SetStealthMove=function(self,enabled) self.stealth=enabled end,
+    GetInOutCar=function(self,car,seat,enter)
+      self.transitions=(self.transitions or 0)+1
+      if enter then
+        self.car=car
+        self.seat=seat
+      else
+        self.car=nil
+        self.seat=nil
+      end
+    end,
     SetControlStyle=idle
   }
 end
@@ -126,17 +138,37 @@ def main():
         assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==101 and entities.Henry.pos.x==102")
         assert worlds[2].eval("entities.Joe.pos.x==100 and entities.Henry.pos.x==101")
         worlds[1].execute("""
+        me.stealth=true
+        """)
+        advance(10)
+        assert worlds[0].eval("entities.Joe.stealth and not entities.Henry.stealth")
+        worlds[1].execute("""
+        me.stealth=false
         me.car=actor()
         me.car.GetActualPlayerSeatIndex=function() return 1 end
         me.car.pos={x=103,y=900,z=-21}
         me.car.dir={x=1,y=0,z=0}
         """)
         advance(12)
-        assert worlds[0].eval("not entities.Joe.active and entities.Hunter.active and entities.Hunter.pos.x==103")
+        assert worlds[0].eval("entities.Joe.car==entities.Hunter and entities.Joe.seat==1 and entities.Hunter.active and entities.Hunter.pos.x==103")
         assert worlds[2].eval("entities.Escaper.active and entities.Escaper.dir.x==1")
+        worlds[2].execute("""
+        me.car=entities.Escaper
+        me.car.GetActualPlayerSeatIndex=function() return 2 end
+        """)
+        advance(12)
+        assert worlds[0].eval("entities.Henry.car==entities.Hunter and entities.Henry.seat==2")
+        assert worlds[0].eval("entities.Joe.transitions==1 and entities.Henry.transitions==1")
+        assert worlds[1].eval("not entities.Henry.active and me.car.pos.x==103")
+        worlds[1].execute("me.car.pos.x=106")
+        advance(8)
+        assert worlds[0].eval("entities.Hunter.pos.x==106 and entities.Henry.car.pos.x==106")
+        worlds[2].execute("me.car=nil")
+        advance(8)
+        assert worlds[0].eval("entities.Henry.car==nil and entities.Henry.transitions==2")
         worlds[1].execute("me.car=0; me.pos.x=104")
         advance(12)
-        assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==104 and not entities.Hunter.active")
+        assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==104 and not entities.Hunter.active and not entities.Joe.stealth")
         advance(65, skip=1)
         assert worlds[0].eval("not entities.Joe.active and entities.Henry.active")
         advance(10)
@@ -144,7 +176,7 @@ def main():
         host.stdin.write("stop\n")
         host.stdin.flush()
         assert host.wait(timeout=5) == 0
-    print("PASS three Lua missions over UDP, cars, direction, weather, timeout, return and solo fallback")
+    print("PASS three Lua missions over UDP, drivers, passengers, stealth, direction, weather, timeout, return and solo fallback")
 
 
 if __name__ == "__main__":
