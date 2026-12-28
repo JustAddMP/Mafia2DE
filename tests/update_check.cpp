@@ -218,7 +218,7 @@ void MenuNotice() {
     Check(std::string(mc::GetGameInfo().updateId) == "mafia2-de" && std::string(up::kDefaultUrl) ==
               "https://justaddmp.com/api/version/",
           "the check asks https://justaddmp.com/api/version/mafia2-de");
-    Check(std::string(mc::GetGameInfo().modVersion) == "0.3.0", "compared with the mod's version (GameInfo)",
+    Check(std::string(mc::GetGameInfo().modVersion) == "0.4.0", "compared with the mod's version (GameInfo)",
           mc::GetGameInfo().modVersion);
     const auto t0 = std::chrono::steady_clock::now();
     const std::string first = un::Line(5000), second = un::Line(5000);

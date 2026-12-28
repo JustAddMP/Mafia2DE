@@ -4,6 +4,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -115,14 +116,19 @@ def mission(slot, *, io_enabled=True):
     return lua
 
 
-def main():
-    os.chdir(ROOT)
-    with subprocess.Popen([str(ROOT / "out/bay_sync_test.exe"), "--bridge"], cwd=ROOT,
+def exercise(address=None):
+    command = [str(ROOT / "out/bay_sync_test.exe"), "--bridge"]
+    if address:
+        command.append(address)
+    with subprocess.Popen(command, cwd=ROOT,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as host:
         assert host.stdout.readline().strip() == "READY"
         solo = mission(0, io_enabled=False)
         assert solo.eval("pending==nil and weather=='DTFreeRideDayRain'")
         worlds = [mission(i) for i in range(3)]
+        if address:
+            worlds[0].execute("jamPart=5")  # first guest cannot override server weather
+            worlds[0].execute("weather=nil")
 
         def advance(count, skip=-1):
             for _ in range(count):
@@ -133,7 +139,9 @@ def main():
                 host.stdin.flush()
                 assert host.stdout.readline().strip() == "OK"
 
-        advance(12)
+        advance(24)
+        if address:
+            assert worlds[0].eval("weather=='DTFreeRideDayRain'")
         assert worlds[1].eval("weather=='DTFreeRideDayRain'")
         assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==101 and entities.Henry.pos.x==102")
         assert worlds[2].eval("entities.Joe.pos.x==100 and entities.Henry.pos.x==101")
@@ -176,7 +184,13 @@ def main():
         worlds[1].execute("me.car=0; me.pos.x=104")
         advance(12)
         assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==104 and not entities.Hunter.active and not entities.Joe.stealth")
-        advance(65, skip=1)
+        if address:
+            # The standalone process uses a real clock. Keep the other two actors alive.
+            for _ in range(30):
+                advance(3, skip=1)
+                time.sleep(0.09)
+        else:
+            advance(65, skip=1)
         assert worlds[0].eval("not entities.Joe.active and entities.Henry.active")
         advance(10)
         assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==104")
@@ -187,4 +201,19 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    os.chdir(ROOT)
+    exercise()
+    exe = str(ROOT / "out/Mafia2Server.exe")
+    for flag, value in [("--part", "0"), ("--part", "7"), ("--port", "99999")]:
+        assert subprocess.run([exe, flag, value], capture_output=True).returncode == 2
+    with subprocess.Popen([exe, "--port", "0", "--part", "2", "--stdin"],
+                          env={**os.environ, "MAFIA2COOP_SERVER_PASSWORD": "server-fixture"},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
+        ready, port, mode, part = server.stdout.readline().split()
+        assert (ready, mode, part) == ("READY", "LOOPBACK", "2")
+        try:
+            exercise("127.0.0.1:" + port)
+        finally:
+            server.stdin.close()
+            assert server.wait(timeout=5) == 0
+    print("PASS password-protected dedicated server, all three playable slots and fixed weather")

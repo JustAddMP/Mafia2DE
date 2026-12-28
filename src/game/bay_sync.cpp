@@ -83,7 +83,7 @@ bool Sync::Input(PlayerId id, ByteReader& r) {
     world_ = draft;
     scene_.actors[id] = next;
     RefreshPassengers(id);
-    if (id == kHostPlayer) scene_.part = next.part;
+    if (!serverPart_ && id == kHostPlayer) scene_.part = next.part;
     dirty_ = true;
     return true;
 }
@@ -103,7 +103,7 @@ void Sync::RefreshPassengers(PlayerId driver) {
     }
 }
 
-void Sync::Frame(ByteReader& r) {
+void Sync::Frame(ByteReader& r, bool dedicated) {
     const auto seq = r.U32();
     if (received_ >= 0 && static_cast<int32_t>(seq - frameSeq_) <= 0) return;
     Scene next;
@@ -113,7 +113,8 @@ void Sync::Frame(ByteReader& r) {
         const uint8_t present = r.U8();
         if (present > 1 || (present && !ReadSample(r, actor.emplace()))) return;
     }
-    if (!r.Ok() || !r.AtEnd() || next.part != (next.actors[0] ? next.actors[0]->part : 0)) return;
+    if (!r.Ok() || !r.AtEnd()) return;
+    if (dedicated ? !next.part : next.part != (next.actors[0] ? next.actors[0]->part : 0)) return;
     bool taken[kSlots][6]{};
     for (PlayerId id = 0; id < kSlots; ++id) {
         const auto& actor = next.actors[id];
@@ -138,28 +139,34 @@ void Sync::Drop(PlayerId id) {
     if (id >= kSlots) return;
     scene_.actors[id].reset();
     RefreshPassengers(id);
-    if (id == kHostPlayer) scene_.part = 0;
+    if (!serverPart_ && id == kHostPlayer) scene_.part = 0;
     world_.Disconnect(id);
     dirty_ = true;
 }
 
-void Sync::Attach(Session& session) {
+void Sync::Attach(Session& session, uint8_t serverPart) {
     *this = {};
-    session.authorizeApp = [](uint16_t id, PlayerId from, PlayerId to, auto bytes, Reliability rel) {
-        if (from >= kSlots) return false;
-        if (id == kInput) return to == kHostPlayer && bytes.size() == 32 && rel == Reliability::Unreliable;
+    if (serverPart >= 1 && serverPart <= 6 && DedicatedRoom(session)) {
+        serverPart_ = scene_.part = serverPart;
+    }
+    session.authorizeApp = [this](uint16_t id, PlayerId from, PlayerId to, auto bytes, Reliability rel) {
+        if (from >= (serverPart_ ? kDedicatedCapacity : kSlots)) return false;
+        if (id == kInput) return (!serverPart_ || from != kHostPlayer) && to == kHostPlayer &&
+                                 bytes.size() == 32 && rel == Reliability::Unreliable;
         if (id == kFrame) return from == kHostPlayer && to == kAllPlayers && rel == Reliability::Unreliable;
         if (rel != Reliability::Reliable) return false;
         if (from == kHostPlayer) return (id == Lobby::kMsgState || id == Lobby::kMsgStart) && to == kAllPlayers;
         return id == Lobby::kMsgReady && to == kHostPlayer;
     };
     session.On(kInput, [this, &session](PlayerId from, ByteReader& r) {
-        if (session.IsHost() && session.FindPlayer(from)) Input(from, r);
+        if (session.IsHost() && session.FindPlayer(from)) Input(ActorSlot(session, from), r);
     });
     session.On(kFrame, [this, &session](PlayerId from, ByteReader& r) {
-        if (!session.IsHost() && from == kHostPlayer) Frame(r);
+        if (!session.IsHost() && from == kHostPlayer) Frame(r, DedicatedRoom(session));
     });
-    session.onPlayerLeft = session.onPlayerDropped = [this](const PlayerInfo& p, const std::string&) { Drop(p.id); };
+    session.onPlayerLeft = session.onPlayerDropped = [this, &session](const PlayerInfo& p, const std::string&) {
+        Drop(ActorSlot(session, p.id));
+    };
 }
 
 void Sync::Tick(Session& session, double now, const std::optional<Sample>& local) {
@@ -169,6 +176,7 @@ void Sync::Tick(Session& session, double now, const std::optional<Sample>& local
         received_ = -1;
         return;
     }
+    if (serverPart_) scene_.part = serverPart_;
     if (local && Valid(*local)) {
         ByteWriter w;
         WriteInput(w, ++inputSeq_, *local);

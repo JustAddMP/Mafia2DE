@@ -7,6 +7,15 @@ namespace mc::game::bay {
 
 // Free Ride has two named people and two cars available for displaying the other players.
 constexpr int kSlots = 3;
+constexpr int kDedicatedCapacity = kSlots + 1;  // Core also reserves player zero for the server.
+// Embedded sessions have at most three members. Only the dedicated host advertises four.
+inline bool DedicatedRoom(const net::Session& session) {
+    return session.Config().maxPlayers == kDedicatedCapacity;
+}
+inline net::PlayerId ActorSlot(const net::Session& session, net::PlayerId id) {
+    if (!DedicatedRoom(session)) return id;
+    return id == net::kHostPlayer ? net::kNoPlayer : static_cast<net::PlayerId>(id - 1);
+}
 constexpr uint16_t kInput = 0x0110, kFrame = 0x0111;
 constexpr double kTimeout = 2.5;
 
@@ -33,11 +42,12 @@ class Sync {
     uint32_t inputSeq_ = 0, frameSeq_ = 0;
     double clock_ = 0, sendAt_ = 0, received_ = -1;
     bool dirty_ = false;
+    uint8_t serverPart_ = 0;
     bool Input(net::PlayerId id, net::ByteReader& r);
     void RefreshPassengers(net::PlayerId driver);
-    void Frame(net::ByteReader& r);
+    void Frame(net::ByteReader& r, bool dedicated);
 public:
-    void Attach(net::Session& session);
+    void Attach(net::Session& session, uint8_t serverPart = 0);
     void Drop(net::PlayerId id);
     void Tick(net::Session& session, double now, const std::optional<Sample>& local);
     const Scene& View() const { return scene_; }

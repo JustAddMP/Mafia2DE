@@ -13,7 +13,7 @@ set "GEN=%OBJ%\gen"
 
 call "%ROOT%\tools\msvc.cmd" || goto :fail
 
-for %%d in (gen minhook core net render dll game launcher tests) do if not exist "%OBJ%\%%d" mkdir "%OBJ%\%%d"
+for %%d in (gen minhook core net render dll game launcher server tests) do if not exist "%OBJ%\%%d" mkdir "%OBJ%\%%d"
 set "INCS=/I"%ROOT%\src" /I"%GEN%" /I"%ROOT%\third_party\minhook\include""
 set "NET=%ROOT%\external\core\src\net"
 if not exist "%NET%\session.cpp" ( echo Run git submodule update --init & goto :fail )
@@ -39,7 +39,7 @@ fxc /nologo /T ps_4_0 /E PSMain /O3 /Vn kOverlayPS /Fh "%GEN%\overlay_ps.h" "%RO
 if errorlevel 1 ( type "%GEN%\overlay_ps.log" & echo [build] ERROR: shader PS failed & goto :fail )
 
 rem ---- sources (every .cpp in each dir) ----------------------------------------
-for %%d in (core render dll game launcher) do (
+for %%d in (core render dll game launcher server) do (
   del /q "%OBJ%\%%d\*.obj" 2>nul
   echo [build] src\%%d
   cl %CXXFLAGS% /Fd"%OBJ%\%%d\vc.pdb" /Fo"%OBJ%\%%d\\" "%ROOT%\src\%%d\*.cpp"
@@ -67,6 +67,11 @@ echo [build] link Mafia2Coop.exe
 link %MC_LDFLAGS% /SUBSYSTEM:WINDOWS /OUT:"%OUT%\Mafia2Coop.exe" /PDB:"%OUT%\Mafia2Coop-launcher.pdb" ^
   "%OBJ%\launcher\*.obj" "%OBJ%\game\game_info.obj" kernel32.lib user32.lib advapi32.lib shell32.lib
 if errorlevel 1 ( echo [build] ERROR: linking Mafia2Coop.exe failed & goto :fail )
+
+echo [build] link Mafia2Server.exe
+link %MC_LDFLAGS% /SUBSYSTEM:CONSOLE /OUT:"%OUT%\Mafia2Server.exe" /PDB:"%OUT%\Mafia2Server.pdb" ^
+  "%OBJ%\server\main.obj" "%OBJ%\game\game_info.obj" "%OBJ%\game\bay_sync.obj" "%OBJ%\net\*.obj" %MC_SYSLIBS%
+if errorlevel 1 ( echo [build] ERROR: linking Mafia2Server.exe failed & goto :fail )
 
 rem ---- unit tests: every tests\*.cpp is one console exe -------------------------------------------------------
 for %%f in ("%ROOT%\tests\*.cpp") do (

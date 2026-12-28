@@ -44,13 +44,15 @@ int main(int argc, char** argv) {
     UdpTransport a(opt), b(opt), c(opt);
     auto cfg = NativeConfig("Test");
     cfg.maxPlayers = kSlots;
+    const bool remote = argc == 3 && std::string(argv[1]) == "--bridge";
+    if (remote) cfg.password = "server-fixture";
     Session host(a, cfg), one(b, cfg), two(c, cfg);
     Sync server, client, newcomer;
     server.Attach(host);
     client.Attach(one);
     newcomer.Attach(two);
-    CHECK(host.Host(0));
-    const std::string address = "127.0.0.1:" + std::to_string(a.BoundPort());
+    if (!remote) CHECK(host.Host(0));
+    const std::string address = remote ? argv[2] : "127.0.0.1:" + std::to_string(a.BoundPort());
     double now = 1;
     auto until = [&](auto done) {
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(4);
@@ -66,13 +68,16 @@ int main(int argc, char** argv) {
         }
         return done();
     };
-    if (argc == 2 && std::string(argv[1]) == "--bridge") {
+    if (remote || (argc == 2 && std::string(argv[1]) == "--bridge")) {
+        if (remote) CHECK(host.Join(address) && until([&] { return host.IsActive(); }));
         CHECK(one.Join(address) && until([&] { return one.IsActive(); }));
         CHECK(two.Join(address) && until([&] { return two.IsActive(); }));
         Mailbox files[3];
         Sync* adapters[] = {&server, &client, &newcomer};
         Session* peers[] = {&host, &one, &two};
         for (PlayerId id = 0; id < 3; ++id) {
+            CHECK(DedicatedRoom(*peers[id]) == remote);
+            CHECK(ActorSlot(*peers[id], peers[id]->LocalId()) == id);
             const auto path = "out/bay-fixture-" + std::to_string(id);
             std::vector<uint8_t> chunk;
             CHECK(game::freeride::BuildChunk(13417, chunk, nullptr, path));
@@ -93,7 +98,7 @@ int main(int argc, char** argv) {
                 peer.Poll();
                 adapter.Tick(peer, now, files[id].Read(now));
                 peer.Flush();
-                files[id].Publish(id, adapter.View());
+                files[id].Publish(ActorSlot(peer, peer.LocalId()), adapter.View());
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
             std::cout << "OK" << std::endl;

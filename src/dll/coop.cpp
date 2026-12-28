@@ -142,7 +142,7 @@ void Coop::Tick(float) {
         MC_LOG_INFO("freeride: first local script sample received, preset %u", unsigned(sample->part));
     }
     s.sync.Tick(*s.session, now, sample);
-    if (s.session->IsActive()) channel.Publish(s.session->LocalId(), s.sync.View());
+    if (s.session->IsActive()) channel.Publish(game::bay::ActorSlot(*s.session, s.session->LocalId()), s.sync.View());
     if (s.session->IsHost()) s.lobby.SetInGame(s.sync.View().part != 0, 0);
     s.lobby.Tick();
     s.session->Flush();
@@ -217,14 +217,16 @@ Coop::Info Coop::GetInfo() {
     i.ready = s.lobby.Ready(session.LocalId());
     i.reconnecting = session.IsReconnecting();
     for (const auto& player : session.Players()) {
+        const auto slot = game::bay::ActorSlot(session, player.id);
+        if (slot >= game::bay::kSlots) continue;
         PlayerRow row;
         row.id = player.id;
         row.name = player.name;
         row.host = player.id == net::kHostPlayer;
         row.you = player.id == session.LocalId();
         row.ready = s.lobby.Ready(player.id);
-        if (player.id < game::bay::kSlots) {
-            const auto& actor = s.sync.View().actors[player.id];
+        {
+            const auto& actor = s.sync.View().actors[slot];
             row.character = !actor ? "WAITING" : actor->seat == 1 ? "DRIVER" : actor->seat == 5 ? "VEHICLE" :
                             actor->seat ? "PASSENGER" : actor->stealth ? "STEALTH" : "ON FOOT";
         }
