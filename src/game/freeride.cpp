@@ -25,7 +25,7 @@ namespace {
 // every car model, the relationship change towards the Clemente gang.
 // Placeholders: @WEATHER@ (part -> season and day preset), @X@ @Y@ @Z@ (start position).
 const char kTemplate[] = R"lua(-- JustAddMP Free Ride for Mafia II: Definitive Edition (replaces /missions/FreerideMain).
--- Single player: the base game's free ride mission without its test content and without saving.
+-- Free Ride without test scenarios or saves. Optional sync uses numeric records only.
 
 function onGameInit(self)
   registerForMachineMessages(self)
@@ -90,9 +90,133 @@ function FreeRideStart(self)
       game.traffic:SetPolice(true)
       player:SetControlStyle(enums.ControlStyle.FREE)
       game.game:SoundFadeIn(1000)
+@SYNC@
       return game.hud:FaderFadeIn(1000)
     end,
   })
+end
+)lua";
+
+// Restricted Lua 5.1 subset. No network text is executed, used as a path or used to select an entity.
+const char kStartSync[] = R"lua(      if io then
+        if io.open then
+          if pcall then
+            jamPart = game.datastore:GetNumber("missionPart")
+            if jamPart < 1 then jamPart = 1 end
+            if jamPart > 6 then jamPart = 1 end
+            DelayBuffer:Insert(JamPoll, {self}, 50, 1, false)
+          end
+        end
+      end)lua";
+
+const char kSync[] = R"lua(
+function JamLocal(token)
+  local actor = game.game:GetActivePlayer()
+  if actor == nil then return end
+  local seat = 0
+  jamOwner = nil
+  if actor.GetOwner then
+    local owner = actor:GetOwner()
+    if owner then
+      jamOwner = owner
+      if owner.GetActualPlayerSeatIndex then
+        local index = owner:GetActualPlayerSeatIndex()
+        if index then
+          actor = owner
+          seat = 5
+          if index > 0 then
+            if index <= 4 then seat = index end
+          end
+        end
+      end
+    end
+  end
+  local p = actor:GetPos()
+  local dx = 0
+  local dy = 1
+  local dz = 0
+  if actor.GetDir then
+    local d = actor:GetDir()
+    if d then
+      dx = d.x
+      dy = d.y
+      dz = d.z
+    end
+  end
+  local line = string.format("%d %d %d %.6f %.6f %.6f %.6f %.6f %.6f OK\n", token, jamPart, seat,
+    p.x, p.y, p.z, dx, dy, dz)
+  local out = io.open("@PATH@.out", "wb")
+  if out then
+    out:write(line)
+    out:close()
+  end
+end
+
+function JamPlace(previous, person, vehicle, mode, x, y, z, dx, dy, dz)
+  if jamOwner then
+    if previous == jamOwner then return nil end
+  end
+  if mode == 0 then
+    if previous then previous:Deactivate() end
+    return nil
+  end
+  local name = person
+  if mode == 2 then name = vehicle end
+  local entity = game.entitywrapper:GetEntityByName(name)
+  if entity == nil then return previous end
+  if entity == jamOwner then return previous end
+  if previous ~= entity then
+    if previous then previous:Deactivate() end
+  end
+  local p = Math:newVector()
+  p:set(x, y, z)
+  entity:SetPos(p)
+  if previous ~= entity then entity:Activate() end
+  if entity.SetDir then
+    local d = Math:newVector()
+    d:set(dx, dy, dz)
+    pcall(entity.SetDir, entity, d)
+  end
+  return entity
+end
+
+function JamSlot(file, previous, person, vehicle)
+  local mode = file:read("*n")
+  local x = file:read("*n")
+  local y = file:read("*n")
+  local z = file:read("*n")
+  local dx = file:read("*n")
+  local dy = file:read("*n")
+  local dz = file:read("*n")
+  if dz == nil then return previous end
+  return JamPlace(previous, person, vehicle, mode, x, y, z, dx, dy, dz)
+end
+
+function JamPresent(file)
+  local part = file:read("*n")
+  if part ~= jamWeather then
+@PRESETS@
+    jamWeather = part
+  end
+  jamFirst = JamSlot(file, jamFirst, "Joe", "Hunter")
+  jamSecond = JamSlot(file, jamSecond, "Henry", "Escaper")
+end
+
+function JamPoll(self)
+  DelayBuffer:Insert(JamPoll, {self}, 50, 1, false)
+  local file = io.open("@PATH@.in", "rb")
+  if file then
+    local token = file:read("*n")
+    if token then
+      if pcall(JamLocal, token) then
+        if token ~= jamToken then
+          jamToken = token
+          pcall(JamPresent, file)
+        end
+      end
+    end
+    file:close()
+  end
 end
 )lua";
 
@@ -142,7 +266,7 @@ const Preset* PresetOf(unsigned part) {
     return nullptr;
 }
 
-std::string Source() {
+std::string Source(const std::string& mailbox) {
     std::string s = kTemplate;
     // part -> season and day preset; any other part (0, 7, ...) gets the default preset (a summer one)
     const Preset* fallback = PresetOf(kDefaultPart);
@@ -157,6 +281,22 @@ std::string Source() {
     }
     weather += "      end";
     Replace(s, "@WEATHER@", weather);
+    Replace(s, "@SYNC@", mailbox.empty() ? "" : kStartSync);
+    if (!mailbox.empty()) {
+        std::string script = kSync, presets;
+        for (const auto& p : Presets())
+            presets += "    if part == " + std::to_string(p.part) + " then game.gfx:SetWeatherTemplate(\"" +
+                       p.dayPreset + "\") end\n";
+        Replace(script, "@PRESETS@", presets);
+        std::string escaped;
+        for (unsigned char c : mailbox) {
+            char code[8];
+            std::snprintf(code, sizeof code, "\\%03u", static_cast<unsigned>(c));
+            escaped += code;
+        }
+        Replace(script, "@PATH@", escaped);
+        s += script;
+    }
     Replace(s, "@X@", Num(kStart.x));
     Replace(s, "@Y@", Num(kStart.y));
     Replace(s, "@Z@", Num(kStart.z));
@@ -165,9 +305,9 @@ std::string Source() {
 
 bool Compile(lua51::Proto& out, std::string* error) { return lua51::Compile(Source(), out, error); }
 
-bool BuildChunk(size_t size, std::vector<uint8_t>& out, std::string* error) {
+bool BuildChunk(size_t size, std::vector<uint8_t>& out, std::string* error, const std::string& mailbox) {
     lua51::Proto main;
-    if (!Compile(main, error)) return false;
+    if (!lua51::Compile(Source(mailbox), main, error)) return false;
     main.hasSource = false;
     main.source.clear();
     const size_t bare = lua51::Write(main).size();
@@ -188,7 +328,7 @@ bool BuildChunk(size_t size, std::vector<uint8_t>& out, std::string* error) {
     return true;
 }
 
-Result PatchArchive(sds::Archive& a) {
+Result PatchArchive(sds::Archive& a, const std::string& mailbox) {
     Result res;
     auto log = [&](const std::string& s) { res.log.push_back(s); };
     for (auto& r : a.resources) {
@@ -207,7 +347,7 @@ Result PatchArchive(sds::Archive& a) {
                 return res;
             }
             std::vector<uint8_t> chunk;
-            if (!BuildChunk(s.data.size(), chunk, &err)) {
+            if (!BuildChunk(s.data.size(), chunk, &err, mailbox)) {
                 log("FAILED: " + err);
                 return res;
             }

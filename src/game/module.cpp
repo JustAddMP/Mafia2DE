@@ -50,7 +50,7 @@ public:
     }
 
     void LobbyModes(std::vector<LobbyMode>& modes) override {
-        modes.push_back({"FREE RIDE", false, "NOT AVAILABLE YET"});
+        modes.push_back({"FREE RIDE", true, ""});
     }
 
 private:

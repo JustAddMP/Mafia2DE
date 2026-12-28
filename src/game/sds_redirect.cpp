@@ -3,6 +3,7 @@
 #include "core/hook.h"
 #include "core/log.h"
 #include "game/freeride.h"
+#include "game/bay_sync.h"
 #include "game/menu_patch.h"
 #include "game/sds.h"
 #include "game/update_notice.h"
@@ -156,11 +157,19 @@ std::wstring BuildFreeRide(const std::wstring& requested) {
                     Narrow(original).c_str(), err.c_str());
         return {};
     }
-    const freeride::Result r = freeride::PatchArchive(a);
+    std::string channel = bay::Channel().Path();
+    auto r = freeride::PatchArchive(a, channel);
+    if (!r.ok && !channel.empty()) {
+        // Keep the save-free mission if the extended script cannot fit the stock resource.
+        MC_LOG_WARN("freeride: sync script unavailable, retrying with the solo script");
+        channel.clear();
+        if (!sds::Read(raw, a, &err)) return {};
+        r = freeride::PatchArchive(a);
+    }
     for (const auto& l : r.log) MC_LOG_INFO("freeride: %s", l.c_str());
     std::string report;
     for (const auto& l : r.log) report += "# " + l + "\n";
-    report += "\n-- our script --\n" + freeride::Source() + "\n-- compiled (lua51::List) --\n" + r.listing;
+    report += "\n-- our script --\n" + freeride::Source(channel) + "\n-- compiled (lua51::List) --\n" + r.listing;
     WriteFileAll(_cacheDir + L"\\" + std::to_wstring(GetCurrentProcessId()) + L"-freeraid_main.sds.patch.txt",
                  report.data(), report.size());
     if (!r.ok) {
@@ -323,6 +332,19 @@ bool Install(const std::wstring& dllDir) {
     _cacheDir = dllDir + L"\\cache";
     CreateDirectoryW(_cacheDir.c_str(), nullptr);
     CleanCache();
+    // Lua 5.1 opens narrow paths through the CRT. Use a short path when available and require an exact conversion.
+    wchar_t shortPath[MAX_PATH]{};
+    const DWORD chars = GetShortPathNameW(_cacheDir.c_str(), shortPath, MAX_PATH);
+    const auto root = chars && chars < MAX_PATH ? std::wstring(shortPath) : _cacheDir;
+    const auto base = root + L"\\bay-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+    char path[MAX_PATH]{};
+    wchar_t roundTrip[MAX_PATH]{};
+    if (WideCharToMultiByte(CP_ACP, 0, base.c_str(), -1, path, MAX_PATH - 5, nullptr, nullptr) &&
+        MultiByteToWideChar(CP_ACP, 0, path, -1, roundTrip, MAX_PATH) && base == roundTrip) {
+        bay::Channel().Configure(path);
+    } else {
+        MC_LOG_WARN("freeride: cache path not representable by the script runtime, using solo Free Ride");
+    }
     HMODULE kb = GetModuleHandleW(L"kernelbase.dll");
     if (!kb) kb = GetModuleHandleW(L"kernel32.dll");
     void* w = kb ? reinterpret_cast<void*>(GetProcAddress(kb, "CreateFileW")) : nullptr;

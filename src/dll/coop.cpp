@@ -1,6 +1,8 @@
 #include "dll/coop.h"
 
 #include "core/log.h"
+#include "game/bay_sync.h"
+#include <chrono>
 
 #include <windows.h>
 
@@ -14,7 +16,7 @@
 namespace mc {
 namespace {
 
-constexpr char kNotYet[] = "This build supports UDP lobbies. Shared game simulation and Steam invites are unavailable.";
+constexpr char kNotYet[] = "Use JOIN BY IP for Free Ride. Steam invitations are unavailable.";
 
 struct State {
     std::deque<Coop::Notice> notices;
@@ -22,6 +24,9 @@ struct State {
     std::string lastAddress;  // JOIN BY IP prefill
     std::string password, joinPassword;
     std::unique_ptr<net::UdpTransport> socket;
+    game::bay::Sync sync;
+    uint32_t starts = 0;
+    bool sampling = false;
     std::unique_ptr<net::Session> session;
     std::unique_ptr<net::Discovery> browser;
     net::Lobby lobby;
@@ -55,6 +60,8 @@ std::string WindowsUser() {
 namespace {
 void Stop() {
     auto& s = S();
+    game::bay::Channel().Reset();
+    s.sampling = false;
     s.browser.reset();
     s.lobby.Detach();
     if (s.session) s.session->Leave();
@@ -73,14 +80,16 @@ void Begin(bool host, bool solo = false) {
     auto cfg = net::NativeConfig(Coop::EffectiveName());
     cfg.password = host ? s.password : s.joinPassword;
     cfg.privateHost = solo;
+    cfg.maxPlayers = game::bay::kSlots;
     s.session = std::make_unique<net::Session>(*s.socket, cfg);
-    s.session->authorizeApp = [](uint16_t id, net::PlayerId from, net::PlayerId to,
-                                 auto, net::Reliability channel) {
-        if (channel != net::Reliability::Reliable) return false;
-        return from == net::kHostPlayer ? id == net::Lobby::kMsgState && to == net::kAllPlayers :
-            id == net::Lobby::kMsgReady && to == net::kHostPlayer;
-    };
+    s.sync.Attach(*s.session);
     s.lobby.Attach(*s.session);
+    s.lobby.onStart = [](int mode) {
+        if (mode != 0) return;
+        auto& state = S();
+        ++state.starts;
+        state.notices.push_back({"FREE RIDE", "Select FREE RIDE on the game's main menu. Keep this session connected.", false});
+    };
     if (!(host ? s.session->Host(solo ? 0 : s.port) : s.session->Join(s.lastAddress))) {
         s.notices.push_back({"CO-OP", s.session->LastError(), true});
         Stop();
@@ -110,6 +119,9 @@ void Coop::Init() {
 void Coop::Tick(float) {
     auto& s = S();
     if (!s.session) return;
+    using namespace std::chrono;
+    const double now = duration<double>(steady_clock::now().time_since_epoch()).count();
+    s.sync.SetClock(now);
     s.session->Poll();
     if (s.session->State() == net::SessionState::Disconnected) {
         if (s.session->NeedsPassword()) {
@@ -123,6 +135,15 @@ void Coop::Tick(float) {
         }
         return;
     }
+    auto& channel = game::bay::Channel();
+    const auto sample = channel.Read(now);
+    if (sample && !s.sampling) {
+        s.sampling = true;
+        MC_LOG_INFO("freeride: first local script sample received, preset %u", unsigned(sample->part));
+    }
+    s.sync.Tick(*s.session, now, sample);
+    if (s.session->IsActive()) channel.Publish(s.session->LocalId(), s.sync.View());
+    if (s.session->IsHost()) s.lobby.SetInGame(s.sync.View().part != 0, 0);
     s.lobby.Tick();
     s.session->Flush();
     if (s.browser) s.browser->Poll(static_cast<int>(s.session->Players().size()));
@@ -160,13 +181,14 @@ bool Coop::Kick(uint8_t id, bool ban) {
 }
 void Coop::SetReady(bool ready) { S().lobby.SetReady(ready); }
 void Coop::SetLobbyMode(int mode) { S().lobbyMode = mode; }
-bool Coop::StartGame(bool) {
-    NotAvailable("START");
-    return false;
+bool Coop::StartGame(bool force) {
+    return S().session && S().lobby.Start(0, force);
 }
 bool Coop::JoinRunningGame() {
-    NotAvailable("JOIN GAME");
-    return false;
+    auto& s = S();
+    if (!s.session || !s.lobby.InGame()) return false;
+    s.notices.push_back({"FREE RIDE", "Select FREE RIDE on the game's main menu to enter the shared world.", false});
+    return true;
 }
 bool Coop::PopOpenLobby() { return false; }
 
@@ -182,12 +204,15 @@ Coop::Info Coop::GetInfo() {
     i.lastAddress = S().lastAddress;
     i.passwordSet = !S().password.empty();
     i.lobbyMode = S().lobbyMode;
+    i.starts = S().starts;
     auto& s = S();
     if (!s.session || s.session->IsPrivate()) return i;
     auto& session = *s.session;
     i.phase = session.IsHost() ? Phase::Hosting : session.IsActive() ? Phase::Connected : Phase::Joining;
     i.port = s.socket->BoundPort();
     i.target = session.IsHost() ? "" : s.lastAddress;
+    i.hostInGame = s.lobby.InGame();
+    i.hostGameMode = i.hostInGame ? 0 : -1;
     i.allReady = s.lobby.AllReady();
     i.ready = s.lobby.Ready(session.LocalId());
     i.reconnecting = session.IsReconnecting();
@@ -198,6 +223,10 @@ Coop::Info Coop::GetInfo() {
         row.host = player.id == net::kHostPlayer;
         row.you = player.id == session.LocalId();
         row.ready = s.lobby.Ready(player.id);
+        if (player.id < game::bay::kSlots) {
+            const auto& actor = s.sync.View().actors[player.id];
+            row.character = !actor ? "WAITING" : actor->seat ? "VEHICLE" : "ON FOOT";
+        }
         row.pingMs = static_cast<int>(player.rttMs);
         i.players.push_back(row);
     }

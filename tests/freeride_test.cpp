@@ -506,6 +506,15 @@ void TestGameFile(const std::wstring& outDir) {
               AnyHas(r1.trace, "OpenSeason(140)") && AnyHas(r1.trace, "Empire_07010"),
           "game: its script run (part 1) is summer day, season 140", r1.error);
 
+    auto synced = a;
+    const auto active = freeride::PatchArchive(synced, "out/bay-fixture");
+    Check(active.ok, "game: the network script fits the real archive");
+    if (active.ok) {
+        const auto wire = sds::Write(synced);
+        sds::Archive again;
+        Check(sds::Read(wire, again, &err) && again.resources.size() == a.resources.size(),
+              "game: network archive reads back", err);
+    }
     // patch the archive
     const auto pr = freeride::PatchArchive(a);
     for (const auto& l : pr.log) std::printf("      freeride: %s\n", l.c_str());
@@ -558,6 +567,19 @@ int main(int argc, char** argv) {
     TestCompiler();
     TestScriptRes();
     TestOurScript(outDir);
+    {
+        const std::string mailbox = "out/bay-fixture";
+        std::string reason;
+        std::vector<uint8_t> bytes;
+        L::Proto p;
+        const bool ok = freeride::BuildChunk(13417, bytes, &reason, mailbox);
+        Check(ok, "network: compile the full Free Ride bridge into 13417 bytes", reason);
+        Check(ok && L::Read(bytes.data(), bytes.size(), p, &reason) && L::Check(p).empty(),
+              "network: script passes the Lua loader checks", reason);
+        Check(freeride::BuildChunk(13417, bytes, &reason, std::string(250, 'a')),
+              "network: long cache paths fit", reason);
+        WriteText(outDir + L"\\FreerideScript.sync.lua", freeride::Source(mailbox));
+    }
     if (argc > 1 && std::strcmp(argv[1], "--no-game") == 0)
         std::printf("SKIP  the game's freeraid_main.sds (--no-game)\n");
     else

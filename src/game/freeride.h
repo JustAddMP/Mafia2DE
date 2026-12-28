@@ -45,12 +45,12 @@ struct Pos {
 constexpr Pos kStart{129.164f, 917.259f, -21.260f};
 
 // Our script (Lua source as compiled; the start position and presets above are filled in).
-std::string Source();
+std::string Source(const std::string& mailbox = {});
 // Compiles Source() (lua51::Compile).
 bool Compile(lua51::Proto& out, std::string* error);
 // The chunk padded to exactly `size` bytes: the main function's source name ("=JustAddMP FreeRide", then NUL bytes)
 // takes up the difference. False if the compiled script is bigger than `size`.
-bool BuildChunk(size_t size, std::vector<uint8_t>& out, std::string* error);
+bool BuildChunk(size_t size, std::vector<uint8_t>& out, std::string* error, const std::string& mailbox = {});
 
 constexpr char kScriptName[] = "/scripts/missions/FreerideMain/FreerideScript.lua";
 
@@ -62,6 +62,6 @@ struct Result {
 // freeraid_main.sds: replaces the data of the script kScriptName in the archive's Script resource with our chunk
 // (same size; the script's data hash updated; the resource's size and prefix word unchanged; every other resource
 // untouched).
-Result PatchArchive(sds::Archive& a);
+Result PatchArchive(sds::Archive& a, const std::string& mailbox = {});
 
 }  // namespace mc::game::freeride

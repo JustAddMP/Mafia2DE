@@ -202,7 +202,7 @@ std::optional<Sample> Mailbox::Read(double now) {
 }
 
 bool Mailbox::Publish(PlayerId local, const Scene& scene) {
-    if (pending_ || base_.empty()) return false;
+    if (pending_ || base_.empty() || local >= kSlots) return false;
     const std::string path = base_ + ".tmp";
     const unsigned next = token_ % 1000000 + 1;  // exactly representable by the game's 32-bit Lua numbers
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
