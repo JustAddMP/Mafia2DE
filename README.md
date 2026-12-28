@@ -1,6 +1,6 @@
 # Mafia II: Definitive Edition — Co-op
 
-**0.4.1 development preview.** Press F8 for the UDP lobby and settings. Host a session
+**0.5.0 development preview.** Press F8 for the UDP lobby and settings. Host a session
 or join by IPv4 address, optionally followed by a port. Default UDP port 27961.
 The launcher supports --host, --join ADDRESS, --port PORT and --name NAME.
 Private sessions bind to loopback. Explicit hosts advertise a lobby on local
@@ -14,11 +14,12 @@ Mission loading is manual on every machine.
 
 Run `out\Mafia2Server.exe` for a local server. Use `--lan` to accept
 connections on other network interfaces. The server needs no game installation.
+Add `--persist bay` to remember weather and last parked car positions, facing
+and engine damage between sessions.
 
 **Only tested offline.** Three simulated missions exchanged player and vehicle
 positions, facing, stealth stance, driver and passenger seats, selected
-weapons, engine damage and weather
-over UDP. The host arbitrates access to two named car stand-ins. Each client
+weapons, engine damage and weather over UDP. The host arbitrates access to two named car stand-ins. Each client
 displays two fixed character stand-ins. Live game scripting support remains
 unverified. Shared missions, traffic, combat, custom outfits and Steam invites
 remain outside this preview.

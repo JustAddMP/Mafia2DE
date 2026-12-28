@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
     CHECK(until([&] { return client.View().actors[1] && client.View().part == 5; }));
     CHECK(client.View().actors[1]->pos == foot.pos && client.View().actors[0]->seat == 1);
     CHECK(two.Join(address) && until([&] { return two.IsActive() && newcomer.View().actors[1]; }));
-    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 1 0 0 0 101 1 11 22 33 0 1 0 0 0 0 0 0 101\n");
+    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 1 0 0 0 101 0 1 11 22 33 0 1 0 0 0 0 0 0 101 0\n");
     ByteWriter forged;
     WriteInput(forged, 1, *sample);
     CHECK(one.Broadcast(kFrame, forged.Span(), Reliability::Unreliable));

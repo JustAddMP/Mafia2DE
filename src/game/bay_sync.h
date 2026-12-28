@@ -29,7 +29,13 @@ struct Sample {
     std::array<float, 3> pos{}, dir{0, 1, 0};
 };
 
+// Parking survives the driver. Only position, direction and engine condition are serialized.
+using Parking = std::array<std::optional<Sample>, kSlots>;
+void WriteParking(net::ByteWriter& w, const Parking& parking);
+bool ReadParking(net::ByteReader& r, Parking& parking);
+
 struct Scene {
+    Parking parked{};
     uint8_t part = 0;  // no host in the world yet
     std::array<std::optional<Sample>, kSlots> actors{};
 };
@@ -45,11 +51,12 @@ class Sync {
     double clock_ = 0, sendAt_ = 0, received_ = -1;
     bool dirty_ = false;
     uint8_t serverPart_ = 0;
+    bool parking_ = false;
     bool Input(net::PlayerId id, net::ByteReader& r);
     void RefreshPassengers(net::PlayerId driver);
     void Frame(net::ByteReader& r, bool dedicated);
 public:
-    void Attach(net::Session& session, uint8_t serverPart = 0);
+    void Attach(net::Session& session, uint8_t serverPart = 0, const Parking* parking = nullptr);
     void Drop(net::PlayerId id);
     void Tick(net::Session& session, double now, const std::optional<Sample>& local);
     const Scene& View() const { return scene_; }

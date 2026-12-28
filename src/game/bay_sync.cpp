@@ -53,6 +53,34 @@ static bool ReadSample(ByteReader& r, Sample& s) {
     return r.Ok() && Valid(s);
 }
 
+void WriteParking(ByteWriter& w, const Parking& parking) {
+    for (const auto& car : parking) {
+        w.Bool(car.has_value());
+        if (!car) continue;
+        w.U8(car->motor);
+        for (auto v : car->pos) w.F32(v);
+        for (auto v : car->dir) w.F32(v);
+    }
+}
+
+bool ReadParking(ByteReader& r, Parking& parking) {
+    Parking draft{};
+    for (auto& slot : draft) {
+        const auto present = r.U8();
+        if (!present) continue;
+        if (present != 1) return false;
+        auto& car = slot.emplace();
+        car.seat = 1;
+        car.motor = r.U8();
+        for (auto& v : car.pos) v = r.F32();
+        for (auto& v : car.dir) v = r.F32();
+        if (!Valid(car)) return false;
+    }
+    if (!r.Ok()) return false;
+    parking = draft;
+    return true;
+}
+
 void WriteInput(ByteWriter& w, uint32_t seq, const Sample& s) {
     w.U32(seq);
     WriteSample(w, s);
@@ -96,6 +124,10 @@ bool Sync::Input(PlayerId id, ByteReader& r) {
     credit_[id] = old ? std::clamp(budget - step, 0.0, 12.0) : 12.0;
     last_[id] = clock_;
     world_ = draft;
+    if (parking_) {
+        if (next.seat == 1 || next.seat == 5) scene_.parked[id].reset();
+        else if (old && old->seat == 1) scene_.parked[id] = old;
+    }
     scene_.actors[id] = next;
     RefreshPassengers(id);
     if (!serverPart_ && id == kHostPlayer) scene_.part = next.part;
@@ -128,6 +160,7 @@ void Sync::Frame(ByteReader& r, bool dedicated) {
         const uint8_t present = r.U8();
         if (present > 1 || (present && !ReadSample(r, actor.emplace()))) return;
     }
+    if (dedicated && !ReadParking(r, next.parked)) return;
     if (!r.Ok() || !r.AtEnd()) return;
     if (dedicated ? !next.part : next.part != (next.actors[0] ? next.actors[0]->part : 0)) return;
     bool taken[kSlots][6]{};
@@ -139,7 +172,7 @@ void Sync::Frame(ByteReader& r, bool dedicated) {
         if (taken[owner][actor->seat]) return;
         taken[owner][actor->seat] = true;
         if (actor->seat == 1 || actor->seat == 5) {
-            if (owner != id) return;
+            if (owner != id || next.parked[id]) return;
         } else {
             const auto& car = next.actors[owner];
             if (!car || car->seat != 1 || actor->pos != car->pos || actor->dir != car->dir) return;
@@ -152,6 +185,8 @@ void Sync::Frame(ByteReader& r, bool dedicated) {
 
 void Sync::Drop(PlayerId id) {
     if (id >= kSlots) return;
+    if (parking_ && scene_.actors[id] && scene_.actors[id]->seat == 1)
+        scene_.parked[id] = scene_.actors[id];
     scene_.actors[id].reset();
     RefreshPassengers(id);
     if (!serverPart_ && id == kHostPlayer) scene_.part = 0;
@@ -159,10 +194,14 @@ void Sync::Drop(PlayerId id) {
     dirty_ = true;
 }
 
-void Sync::Attach(Session& session, uint8_t serverPart) {
+void Sync::Attach(Session& session, uint8_t serverPart, const Parking* parking) {
     *this = {};
     if (serverPart >= 1 && serverPart <= 6 && DedicatedRoom(session)) {
         serverPart_ = scene_.part = serverPart;
+        if (parking) {
+            parking_ = true;
+            scene_.parked = *parking;
+        }
     }
     session.authorizeApp = [this](uint16_t id, PlayerId from, PlayerId to, auto bytes, Reliability rel) {
         if (from >= (serverPart_ ? kDedicatedCapacity : kSlots)) return false;
@@ -211,6 +250,7 @@ void Sync::Tick(Session& session, double now, const std::optional<Sample>& local
         w.U8(actor ? 1 : 0);
         if (actor) WriteSample(w, *actor);
     }
+    if (serverPart_) WriteParking(w, scene_.parked);
     session.Broadcast(kFrame, w.Span(), Reliability::Unreliable);
     dirty_ = false;
     sendAt_ = now + 0.25;
@@ -267,6 +307,13 @@ std::string Mailbox::Encode(unsigned token, PlayerId local, const Scene& scene) 
                                 self->seat >= 2 && self->seat <= 4;
             out << ' ' << (aboard ? unsigned(self->seat) : 0u) << ' ' << unsigned(actor->weapon) << ' ' << unsigned(actor->motor);
         }
+        const auto& parked = scene.parked[i];
+        if (parked && Valid(*parked)) {
+            out << " 1";
+            for (auto v : parked->pos) out << ' ' << v;
+            for (auto v : parked->dir) out << ' ' << v;
+            out << ' ' << unsigned(parked->motor);
+        } else out << " 0";
     }
     return out.str() + "\n";
 }

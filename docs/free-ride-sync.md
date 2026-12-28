@@ -1,4 +1,4 @@
-# Free Ride sync in 0.4.1
+# Free Ride sync in 0.5.0
 
 This preview has passed offline tests with simulated game objects. The game has
 yet to run this adapter. Use matching builds on a trusted network.
@@ -39,11 +39,38 @@ The server retains the preset while clients come and go. Presets 1 to 6
 are summer day, summer rain, summer night, winter day, winter snow and
 winter night. They set the weather template after mission load. The local
 mission still determines which season's city assets are streamed.
-Room data lives in memory and resets on restart.
+By default the room resets on restart.
 
 Core reserves network ID 0 for the server in a four-member room. IDs 1 to 3
 map to actor slots 0 to 2. The server has no character or car. Embedded rooms
 use up to three members and map their network IDs directly to actor slots.
+
+### Optional weather and parking profiles
+
+```powershell
+.\out\Mafia2Server.exe --persist downtown --part 2
+.\out\Mafia2Server.exe --persist downtown
+```
+
+Run the second command after stopping the first server. Omitting `--part`
+restores the saved weather. Passing it overrides the saved preset. Run the
+server in a writable directory you control. A profile name uses up to 32
+letters, digits, underscores or hyphens and cannot start with a hyphen.
+
+The server stores `Mafia2Server-downtown.bay` in its working directory.
+Only one process can open a given profile. Unknown formats, invalid values
+and incomplete records prevent startup. Back up the file and choose a new
+profile name if the old file is damaged. The server checks for changes once
+per second and replaces the file atomically. A clean shutdown parks active
+drivers. An abrupt stop can lose the last changes.
+
+When a driver exits, disconnects or stops sending updates, the server keeps
+the last position, facing and engine condition for that actor slot. The next
+car driven in that slot replaces it. These are visual stand-ins. Each client
+has two named cars and can display records for the other two slots. Slot
+reuse is independent of identity. Parked cars have no shared locks, model
+identity or inventory and cannot be claimed as shared vehicles. This file
+contains no player identities, passwords, mission saves or active seats.
 
 ## What travels over the network
 
@@ -88,7 +115,7 @@ For safety the script skips boarding NPCs into the local player's own car.
 Other observers see the shared seats when the named NPC methods are available.
 The adapter assumes seats 1 through 4 follow the conventions seen in mission
 scripts. Actual capacity, collision, AI behavior and seat numbering still need
-in-game verification. Use matching 0.4.1 builds because the wire fields changed.
+in-game verification. Use matching 0.5.0 builds because the wire fields changed.
 
 ## Equipment and world state
 
@@ -101,7 +128,7 @@ hits, player health, deaths or combat AI.
 A driver may report engine damage from 0 to 100. A passenger cannot write it.
 The remote script applies changes to the named car and skips damage updates
 while the local player occupies it. This visual state depends on client reports.
-It does not persist as an individual vehicle record when a driver disconnects.
+Optional profiles keep the final engine condition for the parked stand-in.
 
 Guests follow the host's or server's weather preset. Traffic, police, time
 progression, mission triggers and character appearance stay local.
@@ -126,7 +153,10 @@ and a manual timer drive the real mailbox, lobby transport and UDP sessions.
 The test repeats with three clients on an independent password-protected
 server process. Assertions cover proxy selection, stealth, seating, passenger
 tracking, weather, weapon selection, unavailable items, engine damage, missing
-file I/O, stale player removal and recovery. No game launch is needed.
+file I/O, stale player removal and recovery. The test restarts the real server
+and verifies the weather and parked cars through newly compiled Lua missions.
+It also checks locked profiles, invalid names and corrupted snapshots.
+No game launch is needed.
 
 ## Live verification still required
 

@@ -13,7 +13,7 @@ constexpr GameBuild kBuilds[] = {
 
 constexpr GameInfo kInfo = {
     .modName = "Mafia2Coop",
-    .modVersion = "0.4.1",
+    .modVersion = "0.5.0",
     .launcherName = L"Mafia2Coop.exe",
     .dllName = L"mafia2coop.dll",
     .iniName = L"Mafia2Coop.ini",

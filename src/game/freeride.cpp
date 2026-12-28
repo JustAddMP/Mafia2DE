@@ -112,6 +112,8 @@ const char kStartSync[] = R"lua(      if io then
       end)lua";
 
 const char kSync[] = R"lua(
+jamRoot = "@PATH@"
+
 function JamVehicle(actor)
   if actor.GetOwner then
     local owner = actor:GetOwner()
@@ -184,27 +186,37 @@ function JamLocal(token)
   end
   local line = string.format("%d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %d %d %d %d OK\n", token, jamPart, jamSeat,
     p.x, p.y, p.z, dx, dy, dz, jamProxy, jamStealth, jamWeapon, jamMotor)
-  local out = io.open("@PATH@.out", "wb")
+  local out = io.open(string.format("%s.out", jamRoot), "wb")
   if out then
     out:write(line)
     out:close()
   end
 end
 
-function JamRead(file, state, person, vehicle)
-  state.mode = file:read("*n")
+function JamCoords(file, state)
   state.x = file:read("*n")
   state.y = file:read("*n")
   state.z = file:read("*n")
   state.dx = file:read("*n")
   state.dy = file:read("*n")
   state.dz = file:read("*n")
+end
+
+function JamRead(file, state, person, vehicle)
+  state.mode = file:read("*n")
+  JamCoords(file, state)
   state.seat = file:read("*n")
   state.proxy = file:read("*n")
   state.stealth = file:read("*n")
   state.localSeat = file:read("*n")
   state.weapon = file:read("*n")
   state.motor = file:read("*n")
+  state.park = nil
+  if file:read("*n") == 1 then
+    state.park = {}
+    JamCoords(file, state.park)
+    state.park.motor = file:read("*n")
+  end
   state.actor = game.entitywrapper:GetEntityByName(person)
   state.car = game.entitywrapper:GetEntityByName(vehicle)
 end
@@ -251,18 +263,20 @@ function JamCar(state)
     end
     return
   end
-  if state.mode == 2 then
-    JamMove(state, car)
+  local target = state.park
+  if state.mode == 2 then target = state end
+  if target then
+    JamMove(target, car)
     if state.driving == nil then
       car:Activate()
       state.driving = true
       state.lastMotor = nil
     end
-    if state.lastMotor ~= state.motor then
-      if state.motor <= 100 then
-        if car.SetMotorDamage then pcall(car.SetMotorDamage, car, state.motor) end
+    if state.lastMotor ~= target.motor then
+      if target.motor <= 100 then
+        if car.SetMotorDamage then pcall(car.SetMotorDamage, car, target.motor) end
       end
-      state.lastMotor = state.motor
+      state.lastMotor = target.motor
     end
   elseif state.driving then
     car:Deactivate()
@@ -344,7 +358,7 @@ end
 
 function JamPoll(self)
   DelayBuffer:Insert(JamPoll, {self}, 50, 1, false)
-  local file = io.open("@PATH@.in", "rb")
+  local file = io.open(string.format("%s.in", jamRoot), "rb")
   if file then
     local token = file:read("*n")
     if token then
@@ -420,14 +434,20 @@ std::string Source(const std::string& mailbox) {
         first = false;
     }
     weather += "      end";
-    Replace(s, "@WEATHER@", weather);
+    // Both startup and subsequent snapshots look up the same six templates. Emit their strings
+    // once in the network chunk so long cache paths still fit the fixed-size mission resource.
+    if (mailbox.empty()) Replace(s, "@WEATHER@", weather);
     Replace(s, "@SYNC@", mailbox.empty() ? "" : kStartSync);
     if (!mailbox.empty()) {
-        std::string script = kSync, presets;
-        for (const auto& p : Presets())
-            presets += "    if part == " + std::to_string(p.part) + " then game.gfx:SetWeatherTemplate(\"" +
-                       p.dayPreset + "\") end\n";
-        Replace(script, "@PRESETS@", presets);
+        std::string script = "function JamPreset(part)\n";
+        for (const auto& p : Presets()) {
+            if (&p == fallback) continue;
+            script += "  if part == " + std::to_string(p.part) + " then return \"" + p.dayPreset + "\" end\n";
+        }
+        script += std::string("  return \"") + fallback->dayPreset + "\"\nend\n" + kSync;
+        Replace(s, "@WEATHER@", "      freeRideWeather = JamPreset(part)\n"
+                                "      if part >= 4 then if part <= 6 then season = \"winter\" end end");
+        Replace(script, "@PRESETS@", "    if part > 0 then game.gfx:SetWeatherTemplate(JamPreset(part)) end\n");
         std::string escaped;
         for (unsigned char c : mailbox) {
             char code[8];

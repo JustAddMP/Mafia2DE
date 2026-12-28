@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import time
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,7 +123,7 @@ def mission(slot, *, io_enabled=True):
     return lua
 
 
-def exercise(address=None):
+def exercise(address=None, persistent=False, restored=False):
     command = [str(ROOT / "out/bay_sync_test.exe"), "--bridge"]
     if address:
         command.append(address)
@@ -148,6 +149,10 @@ def exercise(address=None):
         advance(24)
         if address:
             assert worlds[0].eval("weather=='DTFreeRideDayRain'")
+        if restored:
+            assert worlds[0].eval("entities.Hunter.active and entities.Hunter.pos.x==108 and entities.Hunter.damage==70")
+            assert worlds[2].eval("entities.Escaper.active and entities.Escaper.dir.x==1")
+            assert worlds[0].eval("entities.Joe.active and entities.Joe.car==nil")
         assert worlds[1].eval("weather=='DTFreeRideDayRain'")
         assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==101 and entities.Henry.pos.x==102")
         assert worlds[2].eval("entities.Joe.pos.x==100 and entities.Henry.pos.x==101")
@@ -174,7 +179,8 @@ def exercise(address=None):
         """)
         advance(12)
         assert worlds[0].eval("entities.Joe.car==entities.Hunter and entities.Joe.seat==1 and entities.Hunter.active and entities.Hunter.pos.x==103")
-        assert worlds[0].eval("entities.Hunter.damage==63 and entities.Hunter.changes==1")
+        assert worlds[0].eval("entities.Hunter.damage==63")
+        assert worlds[0].eval("entities.Hunter.changes") == (2 if restored else 1)
         assert worlds[2].eval("entities.Escaper.active and entities.Escaper.dir.x==1")
         worlds[2].execute("""
         me.car=entities.Escaper
@@ -200,15 +206,20 @@ def exercise(address=None):
         assert worlds[0].eval("entities.Henry.car==nil and entities.Henry.transitions==2")
         worlds[1].execute("me.car=0; me.pos.x=104")
         advance(12)
-        assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==104 and not entities.Hunter.active and not entities.Joe.stealth")
-        if address:
+        assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==104 and not entities.Joe.stealth")
+        if persistent:
+            assert worlds[0].eval("entities.Hunter.active and entities.Hunter.pos.x==108 and entities.Hunter.damage==70")
+        else:
+            assert worlds[0].eval("not entities.Hunter.active")
+        if address and not restored:
             # The standalone process uses a real clock. Keep the other two actors alive.
             for _ in range(30):
                 advance(3, skip=1)
                 time.sleep(0.09)
-        else:
+        elif not address:
             advance(65, skip=1)
-        assert worlds[0].eval("not entities.Joe.active and entities.Henry.active")
+        if not restored:
+            assert worlds[0].eval("not entities.Joe.active and entities.Henry.active")
         advance(10)
         assert worlds[0].eval("entities.Joe.active and entities.Joe.pos.x==104")
         host.stdin.write("stop\n")
@@ -223,14 +234,32 @@ if __name__ == "__main__":
     exe = str(ROOT / "out/Mafia2Server.exe")
     for flag, value in [("--part", "0"), ("--part", "7"), ("--port", "99999")]:
         assert subprocess.run([exe, flag, value], capture_output=True).returncode == 2
-    with subprocess.Popen([exe, "--port", "0", "--part", "2", "--stdin"],
-                          env={**os.environ, "MAFIA2COOP_SERVER_PASSWORD": "server-fixture"},
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
-        ready, port, mode, part = server.stdout.readline().split()
-        assert (ready, mode, part) == ("READY", "LOOPBACK", "2")
-        try:
-            exercise("127.0.0.1:" + port)
-        finally:
-            server.stdin.close()
-            assert server.wait(timeout=5) == 0
-    print("PASS password-protected dedicated server, all three playable slots and fixed weather")
+    with tempfile.TemporaryDirectory() as folder:
+        profile = Path(folder) / "Mafia2Server-check.bay"
+
+        def reject(value):
+            result = subprocess.run([exe, "--port", "0", "--persist", value, "--stdin"],
+                                    cwd=folder, input=b"", capture_output=True, timeout=6)
+            assert result.returncode == 2 and b"profile" in result.stderr
+
+        reject("../escape")
+        for restored in (False, True):
+            preset = [] if restored else ["--part", "2"]
+            with subprocess.Popen([exe, "--port", "0", *preset, "--persist", "check", "--stdin"],
+                                  cwd=folder, env={**os.environ, "MAFIA2COOP_SERVER_PASSWORD": "server-fixture"},
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
+                ready, port, mode, part = server.stdout.readline().split()
+                assert (ready, mode, part) == ("READY", "LOOPBACK", "2")
+                try:
+                    reject("check")  # profile is already locked
+                    exercise("127.0.0.1:" + port, persistent=True, restored=restored)
+                finally:
+                    server.stdin.close()
+                    assert server.wait(timeout=5) == 0
+        saved = profile.read_bytes()
+        assert 20 < len(saved) < 128
+        for corrupt in (saved[:-1], saved + b"junk", b"x" * 512, saved[:10] + bytes([255]) + saved[11:]):
+            profile.write_bytes(corrupt)
+            reject("check")
+            assert profile.read_bytes() == corrupt
+    print("PASS protected dedicated server, weather and abandoned vehicle restart, invalid profiles")
