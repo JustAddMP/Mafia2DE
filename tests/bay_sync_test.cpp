@@ -15,25 +15,33 @@ using namespace net;
 #define CHECK(x) do { if (!(x)) { std::printf("failed line %d: %s\n", __LINE__, #x); return 1; } } while (false)
 
 int main(int argc, char** argv) {
-    const auto sample = Mailbox::Decode("42 5 1 10 20 30 0 1 0 0 0 OK", 42);
+    const auto sample = Mailbox::Decode("42 5 1 10 20 30 0 1 0 0 0 0 101 OK", 42);
     CHECK(sample && sample->seat == 1 && sample->part == 5);
-    CHECK(!Mailbox::Decode("41 5 1 10 20 30 0 1 0 0 0 OK", 42));
+    CHECK(!Mailbox::Decode("41 5 1 10 20 30 0 1 0 0 0 0 101 OK", 42));
     CHECK(!Mailbox::Decode("42 5 1 10 20 30 0 1 0", 42));
-    CHECK(!Mailbox::Decode("42 5 1 10 20 30 0 1 0 0 0 OK extra", 42));
-    CHECK(!Mailbox::Decode("42 5 1 nan 20 30 0 1 0 0 0 OK", 42));
-    CHECK(!Mailbox::Decode("42 5 7 10 20 30 0 1 0 0 0 OK", 42));
-    CHECK(!Mailbox::Decode("42 1 1 0 0 0 0 1 0 3 0 OK", 42));
-    CHECK(!Mailbox::Decode("42 1 0 0 0 0 0 1 0 1 0 OK", 42));
-    CHECK(!Mailbox::Decode("42 1 0 0 0 0 0 1 0 0 2 OK", 42));
-    const auto passenger = Mailbox::Decode("42 1 2 0 0 0 0 1 0 2 0 OK", 42, 1);
+    CHECK(!Mailbox::Decode("42 5 1 10 20 30 0 1 0 0 0 0 101 OK extra", 42));
+    CHECK(!Mailbox::Decode("42 5 1 nan 20 30 0 1 0 0 0 0 101 OK", 42));
+    CHECK(!Mailbox::Decode("42 5 7 10 20 30 0 1 0 0 0 0 101 OK", 42));
+    CHECK(!Mailbox::Decode("42 1 1 0 0 0 0 1 0 3 0 0 101 OK", 42));
+    CHECK(!Mailbox::Decode("42 1 0 0 0 0 0 1 0 1 0 0 101 OK", 42));
+    CHECK(!Mailbox::Decode("42 1 0 0 0 0 0 1 0 0 2 0 101 OK", 42));
+    const auto passenger = Mailbox::Decode("42 1 2 0 0 0 0 1 0 2 0 0 101 OK", 42, 1);
     CHECK(passenger && passenger->vehicle == 3);
+    auto held = Mailbox::Decode("42 1 0 0 0 0 0 1 0 0 0 4 101 OK", 42);
+    CHECK(held && held->weapon == 4);
+    held->weapon = 255;
+    CHECK(!Valid(*held));
+    auto unknown = Mailbox::Decode("42 1 0 0 0 0 0 1 0 0 0 255 101 OK", 42);
+    CHECK(unknown && !unknown->weapon);
+    CHECK(!Mailbox::Decode("42 1 1 0 0 0 0 1 0 0 0 0 102 OK", 42));
+    CHECK(!Mailbox::Decode("42 1 2 0 0 0 0 1 0 2 0 0 90 OK", 42));
     Mailbox box;
     auto base = std::string("out/bridge-test-") + std::to_string(GetCurrentProcessId());
     box.Configure(base);
     box.Reset();
     CHECK(box.Publish(0, {}));
     CHECK(!box.Publish(0, {}));
-    { std::ofstream out(base + ".out"); out << "1 5 1 10 20 30 0 1 0 0 0 OK"; }
+    { std::ofstream out(base + ".out"); out << "1 5 1 10 20 30 0 1 0 0 0 0 101 OK"; }
     CHECK(!box.Read(0));
     { std::ofstream out(base + ".out", std::ios::app); out << '\n'; }
     CHECK(box.Read(0.1) && !box.Read(0.2));
@@ -115,7 +123,7 @@ int main(int argc, char** argv) {
     CHECK(until([&] { return client.View().actors[1] && client.View().part == 5; }));
     CHECK(client.View().actors[1]->pos == foot.pos && client.View().actors[0]->seat == 1);
     CHECK(two.Join(address) && until([&] { return two.IsActive() && newcomer.View().actors[1]; }));
-    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 1 0 0 1 11 22 33 0 1 0 0 0 0 0\n");
+    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 1 0 0 0 101 1 11 22 33 0 1 0 0 0 0 0 0 101\n");
     ByteWriter forged;
     WriteInput(forged, 1, *sample);
     CHECK(one.Broadcast(kFrame, forged.Span(), Reliability::Unreliable));

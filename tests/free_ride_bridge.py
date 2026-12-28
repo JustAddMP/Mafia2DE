@@ -28,6 +28,12 @@ function actor()
     GetDir=function(self) return self.dir or {x=0,y=1,z=0} end,
     SetDir=function(self,p) self.dir=p end,
     GetOwner=function(self) return self.car end,
+    InventoryGetSelected=function(self) return self.weapon end,
+    InventoryHaveWeapon=function(self,id) return id==4 end,
+    InventorySelect=function(self,id) self.weapon=id; self.selections=(self.selections or 0)+1 end,
+    InventoryHolster=function(self) self.weapon=nil end,
+    GetMotorDamage=function(self) return self.damage end,
+    SetMotorDamage=function(self,value) self.damage=value; self.changes=(self.changes or 0)+1 end,
     IsStealthMove=function(self) return self.stealth end,
     SetStealthMove=function(self,enabled) self.stealth=enabled end,
     GetInOutCar=function(self,car,seat,enter)
@@ -147,18 +153,28 @@ def exercise(address=None):
         assert worlds[2].eval("entities.Joe.pos.x==100 and entities.Henry.pos.x==101")
         worlds[1].execute("""
         me.stealth=true
+        me.weapon=4
         """)
         advance(10)
         assert worlds[0].eval("entities.Joe.stealth and not entities.Henry.stealth")
+        assert worlds[0].eval("entities.Joe.weapon==4 and entities.Joe.selections==1")
+        worlds[1].execute("me.weapon=25")
+        advance(12)
+        assert worlds[0].eval("not entities.Joe.weapon and entities.Joe.selections==1")
+        worlds[1].execute("me.weapon=9999")
+        advance(10)
+        assert worlds[0].eval("not entities.Joe.weapon")
         worlds[1].execute("""
         me.stealth=false
         me.car=actor()
+        me.car.damage=63
         me.car.GetActualPlayerSeatIndex=function() return 1 end
         me.car.pos={x=103,y=900,z=-21}
         me.car.dir={x=1,y=0,z=0}
         """)
         advance(12)
         assert worlds[0].eval("entities.Joe.car==entities.Hunter and entities.Joe.seat==1 and entities.Hunter.active and entities.Hunter.pos.x==103")
+        assert worlds[0].eval("entities.Hunter.damage==63 and entities.Hunter.changes==1")
         assert worlds[2].eval("entities.Escaper.active and entities.Escaper.dir.x==1")
         worlds[2].execute("""
         me.car=entities.Escaper
@@ -168,10 +184,11 @@ def exercise(address=None):
         assert worlds[0].eval("entities.Henry.car==entities.Hunter and entities.Henry.seat==2")
         assert worlds[0].eval("entities.Joe.transitions==1 and entities.Henry.transitions==1")
         assert worlds[1].eval("not entities.Henry.active and me.car.pos.x==103")
-        worlds[1].execute("me.car.pos.x=106")
+        worlds[1].execute("me.car.pos.x=106; me.car.damage=70")
         advance(8)
         assert worlds[0].eval("entities.Hunter.pos.x==106 and entities.Henry.car.pos.x==106")
-        assert worlds[2].eval("me.car.pos.x==106")
+        assert worlds[0].eval("entities.Hunter.damage==70")
+        assert worlds[2].eval("me.car.pos.x==106 and me.car.damage==63")  # occupied locally
         # Simulate attempting to take over the local proxy. A mismatched seat revokes tracking.
         worlds[2].execute("me.car.GetActualPlayerSeatIndex=function() return 1 end")
         worlds[1].execute("me.car.pos.x=108")

@@ -10,7 +10,18 @@
 namespace mc::game::bay {
 using namespace net;
 
+// Stock numeric selections observed in mission scripts. Never accept arbitrary inventory IDs.
+static bool KnownWeapon(unsigned id) {
+    switch (id) {
+    case 0: case 1: case 4: case 5: case 6: case 18: case 19: case 20:
+    case 21: case 22: case 23: case 25: case 32: case 38: case 56: return true;
+    default: return false;
+    }
+}
+
 bool Valid(const Sample& s) {
+    if (!KnownWeapon(s.weapon) || (s.seat && s.weapon)) return false;
+    if (s.motor > 101 || (s.seat != 1 && s.motor != 101)) return false;
     if (s.part < 1 || s.part > 6 || s.seat > 5) return false;
     if (s.vehicle > kSlots || (!s.seat && s.vehicle) || s.stealth > 1 || (s.seat && s.stealth)) return false;
     for (auto v : s.pos) if (!(std::abs(v) <= 10000)) return false;
@@ -24,6 +35,8 @@ static void WriteSample(ByteWriter& w, const Sample& s) {
     w.U8(s.seat);
     w.U8(s.vehicle);
     w.U8(s.stealth);
+    w.U8(s.weapon);
+    w.U8(s.motor);
     for (auto v : s.pos) w.F32(v);
     for (auto v : s.dir) w.F32(v);
 }
@@ -33,6 +46,8 @@ static bool ReadSample(ByteReader& r, Sample& s) {
     s.seat = r.U8();
     s.vehicle = r.U8();
     s.stealth = r.U8();
+    s.weapon = r.U8();
+    s.motor = r.U8();
     for (auto& v : s.pos) v = r.F32();
     for (auto& v : s.dir) v = r.F32();
     return r.Ok() && Valid(s);
@@ -152,7 +167,7 @@ void Sync::Attach(Session& session, uint8_t serverPart) {
     session.authorizeApp = [this](uint16_t id, PlayerId from, PlayerId to, auto bytes, Reliability rel) {
         if (from >= (serverPart_ ? kDedicatedCapacity : kSlots)) return false;
         if (id == kInput) return (!serverPart_ || from != kHostPlayer) && to == kHostPlayer &&
-                                 bytes.size() == 32 && rel == Reliability::Unreliable;
+                                 bytes.size() == 34 && rel == Reliability::Unreliable;
         if (id == kFrame) return from == kHostPlayer && to == kAllPlayers && rel == Reliability::Unreliable;
         if (rel != Reliability::Reliable) return false;
         if (from == kHostPlayer) return (id == Lobby::kMsgState || id == Lobby::kMsgStart) && to == kAllPlayers;
@@ -220,6 +235,11 @@ std::optional<Sample> Mailbox::Decode(const std::string& line, unsigned token, P
     // Hunter and Escaper are the first and second other players in ascending ID order.
     if (proxy) s.vehicle = static_cast<uint8_t>(proxy + (proxy > local));
     s.stealth = static_cast<uint8_t>(stealth);
+    unsigned weapon, motor;
+    if (!(in >> weapon >> motor) || motor > 101) return {};
+    // Unsupported local equipment should never interrupt movement.
+    s.weapon = KnownWeapon(weapon) ? static_cast<uint8_t>(weapon) : 0;
+    s.motor = static_cast<uint8_t>(motor);
     std::string marker;
     if (!(in >> marker) || marker != "OK" || (in >> marker) || !Valid(s)) return {};
     return s;
@@ -233,7 +253,7 @@ std::string Mailbox::Encode(unsigned token, PlayerId local, const Scene& scene) 
         if (i == local) continue;
         const auto& actor = scene.actors[i];
         if (local >= kSlots || !actor || !Valid(*actor)) {
-            out << " 0 0 0 0 0 1 0 0 0 0 0";
+            out << " 0 0 0 0 0 1 0 0 0 0 0 0 101";
         } else {
             const auto car = actor->vehicle;
             const unsigned proxy = car == local + 1 ? 3 : car - (car > local + 1);
@@ -245,7 +265,7 @@ std::string Mailbox::Encode(unsigned token, PlayerId local, const Scene& scene) 
             const auto& self = scene.actors[local];
             const bool aboard = self && actor->seat == 1 && self->vehicle == i + 1 &&
                                 self->seat >= 2 && self->seat <= 4;
-            out << ' ' << (aboard ? unsigned(self->seat) : 0u);
+            out << ' ' << (aboard ? unsigned(self->seat) : 0u) << ' ' << unsigned(actor->weapon) << ' ' << unsigned(actor->motor);
         }
     }
     return out.str() + "\n";

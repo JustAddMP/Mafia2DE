@@ -24,6 +24,8 @@ struct Sample {
     uint8_t seat = 0;  // 0 on foot, 1..4 native seat, 5 car with no seat reading
     uint8_t vehicle = 0;  // driver ID + 1 in snapshots. Zero requests a private proxy for this sender.
     uint8_t stealth = 0;
+    uint8_t weapon = 0;  // selected built-in inventory ID, zero means holstered
+    uint8_t motor = 101;  // driver-reported damage percent, 101 if unavailable
     std::array<float, 3> pos{}, dir{0, 1, 0};
 };
 

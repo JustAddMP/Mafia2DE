@@ -138,9 +138,29 @@ function JamStealth(actor)
   end
 end
 
+function JamEquipment(actor)
+  if jamSeat == 0 then
+    if actor.InventoryGetSelected then
+      local id = actor:InventoryGetSelected()
+      if type(id) == "number" then
+        if id > 0 then jamWeapon = id end
+      end
+    end
+  elseif jamSeat == 1 then
+    if actor.GetMotorDamage then
+      local damage = actor:GetMotorDamage()
+      if damage >= 0 then
+        if damage <= 100 then jamMotor = damage end
+      end
+    end
+  end
+end
+
 function JamLocal(token)
   local actor = game.game:GetActivePlayer()
   if actor == nil then return end
+  jamWeapon = 0
+  jamMotor = 101
   jamSeat = 0
   jamProxy = 0
   jamStealth = 0
@@ -149,6 +169,7 @@ function JamLocal(token)
     if jamSeat > 0 then actor = jamOwner end
   end
   if jamSeat == 0 then pcall(JamStealth, actor) end
+  pcall(JamEquipment, actor)
   local p = actor:GetPos()
   local dx = 0
   local dy = 1
@@ -161,8 +182,8 @@ function JamLocal(token)
       dz = d.z
     end
   end
-  local line = string.format("%d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %d %d OK\n", token, jamPart, jamSeat,
-    p.x, p.y, p.z, dx, dy, dz, jamProxy, jamStealth)
+  local line = string.format("%d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %d %d %d %d OK\n", token, jamPart, jamSeat,
+    p.x, p.y, p.z, dx, dy, dz, jamProxy, jamStealth, jamWeapon, jamMotor)
   local out = io.open("@PATH@.out", "wb")
   if out then
     out:write(line)
@@ -182,6 +203,8 @@ function JamRead(file, state, person, vehicle)
   state.proxy = file:read("*n")
   state.stealth = file:read("*n")
   state.localSeat = file:read("*n")
+  state.weapon = file:read("*n")
+  state.motor = file:read("*n")
   state.actor = game.entitywrapper:GetEntityByName(person)
   state.car = game.entitywrapper:GetEntityByName(vehicle)
 end
@@ -233,6 +256,13 @@ function JamCar(state)
     if state.driving == nil then
       car:Activate()
       state.driving = true
+      state.lastMotor = nil
+    end
+    if state.lastMotor ~= state.motor then
+      if state.motor <= 100 then
+        if car.SetMotorDamage then pcall(car.SetMotorDamage, car, state.motor) end
+      end
+      state.lastMotor = state.motor
     end
   elseif state.driving then
     car:Deactivate()
@@ -240,11 +270,26 @@ function JamCar(state)
   end
 end
 
+function JamEquip(state, actor)
+  if state.selected == state.weapon then return end
+  state.selected = state.weapon
+  if state.weapon > 0 then
+    if actor.InventoryHaveWeapon then
+      if actor:InventoryHaveWeapon(state.weapon) then
+        actor:InventorySelect(state.weapon, false)
+        return
+      end
+    end
+  end
+  if actor.InventoryHolster then actor:InventoryHolster(false) end
+end
+
 function JamActor(state)
   local actor = state.actor
   if actor == nil then return end
   if actor == game.game:GetActivePlayer() then return end
   if state.ride then return end
+  if state.visible then pcall(JamEquip, state, actor) end
   if state.mode == 1 then
     JamMove(state, actor)
     if state.visible == nil then actor:Activate() end
@@ -276,6 +321,7 @@ function JamActor(state)
     actor:Deactivate()
     state.visible = nil
     state.pose = nil
+    state.selected = nil
   end
 end
 
@@ -287,7 +333,7 @@ function JamPresent(file)
   end
   JamRead(file, jamFirst, "Joe", "Hunter")
   JamRead(file, jamSecond, "Henry", "Escaper")
-  if jamSecond.localSeat == nil then return end
+  if jamSecond.motor == nil then return end
   pcall(JamRelease, jamFirst)
   pcall(JamRelease, jamSecond)
   pcall(JamCar, jamFirst)
