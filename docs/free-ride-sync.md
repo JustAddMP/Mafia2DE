@@ -1,4 +1,4 @@
-# Free Ride sync in 0.3.0
+# Free Ride sync in 0.4.1
 
 This preview has passed offline tests with simulated game objects. The game has
 yet to run this adapter. Use matching builds on a trusted network.
@@ -12,6 +12,38 @@ yet to run this adapter. Use matching builds on a trusted network.
 3. Look for ON FOOT, STEALTH, DRIVER, PASSENGER or VEHICLE in the lobby. WAITING means there is no current
    accepted sample for that player. Check mission loading, Lua permissions and
    the cache path before diagnosing a networking fault.
+
+## Dedicated server
+
+Build on Windows using the instructions below. Copy the resulting
+`out\Mafia2Server.exe` to a Windows machine. The server uses Core UDP
+and runs without the launcher, the game or any game archives.
+
+```powershell
+.\out\Mafia2Server.exe --port 27961 --part 2
+```
+
+The default listener accepts only loopback connections. Use the additional
+`--lan` flag to bind other interfaces and advertise on UDP 27962. This can
+expose the listener beyond your local subnet. Use a trusted network, restrict
+UDP access with the firewall and set the `MAFIA2COOP_SERVER_PASSWORD`
+environment variable before starting if you want to require a password.
+Connect from the F8 lobby by address and enter FREE RIDE manually. The
+standalone room is always in game, so there is no player host to press Start.
+
+The READY line gives the bound port, network scope and preset. Port zero asks
+Windows to choose an available port. Press Ctrl+C to stop. Supervisors can
+supply `--stdin` with a pipe and write a byte or close the pipe to stop.
+
+The server retains the preset while clients come and go. Presets 1 to 6
+are summer day, summer rain, summer night, winter day, winter snow and
+winter night. They set the weather template after mission load. The local
+mission still determines which season's city assets are streamed.
+Room data lives in memory and resets on restart.
+
+Core reserves network ID 0 for the server in a four-member room. IDs 1 to 3
+map to actor slots 0 to 2. The server has no character or car. Embedded rooms
+use up to three members and map their network IDs directly to actor slots.
 
 ## What travels over the network
 
@@ -56,14 +88,23 @@ For safety the script skips boarding NPCs into the local player's own car.
 Other observers see the shared seats when the named NPC methods are available.
 The adapter assumes seats 1 through 4 follow the conventions seen in mission
 scripts. Actual capacity, collision, AI behavior and seat numbering still need
-in-game verification. Use matching 0.3.0 builds because the wire fields changed.
+in-game verification. Use matching 0.4.1 builds because the wire fields changed.
 
-## World state
+## Equipment and world state
 
-Guests follow the host's
-weather preset from the six local Free Ride choices. Other world state,
-including traffic, police, time progression, mission triggers, damage, weapons
-and character appearance, stays local.
+On foot, the script reads the selected inventory number. The host accepts
+only known built-in selections. A remote stand-in selects the item only if
+it already owns it. Unsupported or unavailable choices fall back to holstering.
+The adapter never grants weapons or ammunition. It does not replicate firing,
+hits, player health, deaths or combat AI.
+
+A driver may report engine damage from 0 to 100. A passenger cannot write it.
+The remote script applies changes to the named car and skips damage updates
+while the local player occupies it. This visual state depends on client reports.
+It does not persist as an individual vehicle record when a driver disconnects.
+
+Guests follow the host's or server's weather preset. Traffic, police, time
+progression, mission triggers and character appearance stay local.
 
 ## Offline checks
 
@@ -82,8 +123,10 @@ The Python check runs the project compiler's three 13,417-byte mission chunks
 in separate Lua 5.1 runtimes, widening string lengths and floating-point
 constants for desktop Lua while preserving instructions. Mock game objects
 and a manual timer drive the real mailbox, lobby transport and UDP sessions.
-Assertions cover proxy selection, stealth, seating, passenger tracking, weather,
-missing file I/O, stale player removal and recovery. No game launch is needed.
+The test repeats with three clients on an independent password-protected
+server process. Assertions cover proxy selection, stealth, seating, passenger
+tracking, weather, weapon selection, unavailable items, engine damage, missing
+file I/O, stale player removal and recovery. No game launch is needed.
 
 ## Live verification still required
 
@@ -93,4 +136,6 @@ x, y and z. Inspect GetOwner and GetActualPlayerSeatIndex on foot, while
 driving and as a passenger. Verify activation, deactivation and movement of
 both named actor and car pairs under game physics. Check that changing weather
 after loading takes effect and that leaving or reloading a mission removes
-old stand-ins. These engine behaviors cannot be established by the mocks.
+old stand-ins. Verify that InventoryGetSelected returns numeric IDs and that
+the remote NPC inventory and car damage bindings work as expected.
+These engine behaviors cannot be established by the mocks.
