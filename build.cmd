@@ -55,7 +55,7 @@ rem m2_game.lib: the game-free parts of src\game the tests use (archives, binary
 rem chunks and our compiler, script resources, Free Ride, the update notice)
 lib /NOLOGO /OUT:"%OBJ%\m2_game.lib" "%OBJ%\game\sds.obj" "%OBJ%\game\bxml.obj" "%OBJ%\game\inflate.obj" ^
   "%OBJ%\game\menu_patch.obj" "%OBJ%\game\lua51.obj" "%OBJ%\game\lua51_compile.obj" "%OBJ%\game\script_res.obj" ^
-  "%OBJ%\game\freeride.obj" "%OBJ%\game\update_notice.obj"
+  "%OBJ%\game\bay_sync.obj" "%OBJ%\game\freeride.obj" "%OBJ%\game\update_notice.obj"
 if errorlevel 1 ( echo [build] ERROR: lib m2_game.lib failed & goto :fail )
 
 echo [build] link mafia2coop.dll

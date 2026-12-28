@@ -1,0 +1,87 @@
+// Production transport, server policy, player samples, two stock proxy slots and local script mailbox.
+#include "game/bay_sync.h"
+#include "net/dedicated.h"
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <thread>
+#include <windows.h>
+
+using namespace mc;
+using namespace game::bay;
+using namespace net;
+#define CHECK(x) do { if (!(x)) { std::printf("failed line %d: %s\n", __LINE__, #x); return 1; } } while (false)
+
+int main() {
+    const auto sample = Mailbox::Decode("42 5 1 10 20 30 0 1 0 OK", 42);
+    CHECK(sample && sample->seat == 1 && sample->part == 5);
+    CHECK(!Mailbox::Decode("41 5 1 10 20 30 0 1 0 OK", 42));
+    CHECK(!Mailbox::Decode("42 5 1 10 20 30 0 1 0", 42));
+    CHECK(!Mailbox::Decode("42 5 1 10 20 30 0 1 0 OK extra", 42));
+    CHECK(!Mailbox::Decode("42 5 1 nan 20 30 0 1 0 OK", 42));
+    CHECK(!Mailbox::Decode("42 5 7 10 20 30 0 1 0 OK", 42));
+    Mailbox box;
+    auto base = std::string("out/bridge-test-") + std::to_string(GetCurrentProcessId());
+    box.Configure(base);
+    box.Reset();
+    CHECK(box.Publish(0, {}));
+    CHECK(!box.Publish(0, {}));
+    { std::ofstream out(base + ".out"); out << "1 5 1 10 20 30 0 1 0 OK"; }
+    CHECK(!box.Read(0));
+    { std::ofstream out(base + ".out", std::ios::app); out << '\n'; }
+    CHECK(box.Read(0.1) && !box.Read(0.2));
+    box.Reset();
+
+    UdpOptions opt;
+    opt.loopbackOnly = true;
+    UdpTransport a(opt), b(opt), c(opt);
+    auto cfg = NativeConfig("Test");
+    cfg.maxPlayers = kSlots;
+    Session host(a, cfg), one(b, cfg), two(c, cfg);
+    Sync server, client, newcomer;
+    server.Attach(host);
+    client.Attach(one);
+    newcomer.Attach(two);
+    CHECK(host.Host(0));
+    const std::string address = "127.0.0.1:" + std::to_string(a.BoundPort());
+    double now = 1;
+    auto until = [&](auto done) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        while (!done() && std::chrono::steady_clock::now() < end) {
+            server.SetClock(now);
+            client.SetClock(now);
+            newcomer.SetClock(now);
+            host.Poll(); one.Poll(); two.Poll();
+            server.Tick(host, now, {}); client.Tick(one, now, {}); newcomer.Tick(two, now, {});
+            host.Flush(); one.Flush(); two.Flush();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            now += 0.002;
+        }
+        return done();
+    };
+    server.Tick(host, now, sample);
+    CHECK(server.View().part == 5 && server.View().actors[0]->seat == 1);
+    CHECK(one.Join(address) && until([&] { return one.IsActive(); }));
+    Sample foot;
+    foot.pos = {11, 22, 33};
+    client.Tick(one, now, foot);
+    CHECK(until([&] { return client.View().actors[1] && client.View().part == 5; }));
+    CHECK(client.View().actors[1]->pos == foot.pos && client.View().actors[0]->seat == 1);
+    CHECK(two.Join(address) && until([&] { return two.IsActive() && newcomer.View().actors[1]; }));
+    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 11 22 33 0 1 0\n");
+    ByteWriter forged;
+    WriteInput(forged, 1, *sample);
+    CHECK(one.Broadcast(kFrame, forged.Span(), Reliability::Unreliable));
+    CHECK(one.SendToHost(kInput, forged.Span(), Reliability::Unreliable));  // stale sequence
+    foot.pos[0] = 4000;
+    client.Tick(one, now, foot);
+    newcomer.Tick(two, now, sample);
+    CHECK(until([&] { return client.View().actors[2].has_value(); }));
+    CHECK(server.View().actors[1]->pos[0] == 11 && server.View().part == 5);
+    CHECK(host.Kick(2));
+    CHECK(until([&] { return !client.View().actors[2]; }));
+    now += kTimeout + 1;
+    server.Tick(host, now, {});
+    CHECK(!server.View().actors[0] && !server.View().actors[1] && !server.View().part);
+    std::puts("PASS Free Ride mailbox, host and two guests, avatar and car frames, preset, late join and stale input");
+}

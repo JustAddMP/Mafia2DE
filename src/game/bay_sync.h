@@ -1,0 +1,62 @@
+#pragma once
+#include "net/server_world.h"
+#include <optional>
+#include <string>
+
+namespace mc::game::bay {
+
+// Free Ride has two named people and two cars available for displaying the other players.
+constexpr int kSlots = 3;
+constexpr uint16_t kInput = 0x0110, kFrame = 0x0111;
+constexpr double kTimeout = 2.5;
+
+struct Sample {
+    uint8_t part = 1;  // native Free Ride part, 1..6
+    uint8_t seat = 0;  // 0 on foot, 1..4 native seat, 5 car with no seat reading
+    std::array<float, 3> pos{}, dir{0, 1, 0};
+};
+
+struct Scene {
+    uint8_t part = 0;  // no host in the world yet
+    std::array<std::optional<Sample>, kSlots> actors{};
+};
+
+bool Valid(const Sample& s);
+void WriteInput(net::ByteWriter& w, uint32_t seq, const Sample& s);
+
+class Sync {
+    net::authority::BasicWorld<kSlots> world_;
+    Scene scene_;
+    std::array<double, kSlots> last_{}, credit_{};
+    uint32_t inputSeq_ = 0, frameSeq_ = 0;
+    double clock_ = 0, sendAt_ = 0, received_ = -1;
+    bool dirty_ = false;
+    bool Input(net::PlayerId id, net::ByteReader& r);
+    void Frame(net::ByteReader& r);
+public:
+    void Attach(net::Session& session);
+    void Drop(net::PlayerId id);
+    void Tick(net::Session& session, double now, const std::optional<Sample>& local);
+    const Scene& View() const { return scene_; }
+    void SetClock(double now) { clock_ = now; }  // call before Poll on the session thread
+};
+
+// One command outstanding. The native side publishes a complete numeric snapshot atomically.
+// The mission echoes its command token, so incomplete writes, repeats and old sessions cannot advance the world.
+class Mailbox {
+    std::string base_;
+    unsigned token_ = 0;
+    double pollAt_ = 0;
+    bool pending_ = false;
+public:
+    void Configure(std::string path) { base_ = std::move(path); }
+    const std::string& Path() const { return base_; }
+    void Reset();
+    std::optional<Sample> Read(double now);
+    bool Publish(net::PlayerId local, const Scene& scene);
+    static std::optional<Sample> Decode(const std::string& line, unsigned token);
+    static std::string Encode(unsigned token, net::PlayerId local, const Scene& scene);
+};
+Mailbox& Channel();
+
+}  // namespace mc::game::bay
