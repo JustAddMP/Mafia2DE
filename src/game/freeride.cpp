@@ -181,6 +181,7 @@ function JamRead(file, state, person, vehicle)
   state.seat = file:read("*n")
   state.proxy = file:read("*n")
   state.stealth = file:read("*n")
+  state.localSeat = file:read("*n")
   state.actor = game.entitywrapper:GetEntityByName(person)
   state.car = game.entitywrapper:GetEntityByName(vehicle)
 end
@@ -219,7 +220,14 @@ end
 function JamCar(state)
   local car = state.car
   if car == nil then return end
-  if car == jamOwner then return end
+  if car == jamOwner then
+    if state.driving then
+      if state.localSeat > 1 then
+        if state.localSeat == jamSeat then JamMove(state, car) end
+      end
+    end
+    return
+  end
   if state.mode == 2 then
     JamMove(state, car)
     if state.driving == nil then
@@ -279,7 +287,7 @@ function JamPresent(file)
   end
   JamRead(file, jamFirst, "Joe", "Hunter")
   JamRead(file, jamSecond, "Henry", "Escaper")
-  if jamSecond.stealth == nil then return end
+  if jamSecond.localSeat == nil then return end
   pcall(JamRelease, jamFirst)
   pcall(JamRelease, jamSecond)
   pcall(JamCar, jamFirst)

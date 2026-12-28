@@ -163,6 +163,13 @@ def main():
         worlds[1].execute("me.car.pos.x=106")
         advance(8)
         assert worlds[0].eval("entities.Hunter.pos.x==106 and entities.Henry.car.pos.x==106")
+        assert worlds[2].eval("me.car.pos.x==106")
+        # Simulate attempting to take over the local proxy. A mismatched seat revokes tracking.
+        worlds[2].execute("me.car.GetActualPlayerSeatIndex=function() return 1 end")
+        worlds[1].execute("me.car.pos.x=108")
+        advance(8)
+        assert worlds[2].eval("me.car.pos.x==106")
+        assert worlds[0].eval("entities.Hunter.pos.x==108")
         worlds[2].execute("me.car=nil")
         advance(8)
         assert worlds[0].eval("entities.Henry.car==nil and entities.Henry.transitions==2")

@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
     CHECK(until([&] { return client.View().actors[1] && client.View().part == 5; }));
     CHECK(client.View().actors[1]->pos == foot.pos && client.View().actors[0]->seat == 1);
     CHECK(two.Join(address) && until([&] { return two.IsActive() && newcomer.View().actors[1]; }));
-    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 1 0 1 11 22 33 0 1 0 0 0 0\n");
+    CHECK(Mailbox::Encode(7, 2, newcomer.View()) == "7 5 2 10 20 30 0 1 0 1 1 0 0 1 11 22 33 0 1 0 0 0 0 0\n");
     ByteWriter forged;
     WriteInput(forged, 1, *sample);
     CHECK(one.Broadcast(kFrame, forged.Span(), Reliability::Unreliable));
@@ -151,8 +151,17 @@ int main(int argc, char** argv) {
     server.Tick(host, now, foot);  // driver left the vehicle
     CHECK(until([&] { return !client.View().actors[2]->vehicle; }));
     CHECK(!server.View().actors[2]->seat);
+    server.Tick(host, now, sample);
+    CHECK(until([&] { return client.View().actors[0]->seat == 1; }));
+    client.Tick(one, now, sample);
+    CHECK(until([&] { return newcomer.View().actors[1]->seat == 1; }));
+    ride.vehicle = 2;
+    newcomer.Tick(two, now, ride);
+    CHECK(until([&] { return client.View().actors[2]->vehicle == 2; }));
+    CHECK(host.Kick(1));
+    CHECK(until([&] { return !newcomer.View().actors[1] && !newcomer.View().actors[2]->vehicle; }));
     CHECK(host.Kick(2));
-    CHECK(until([&] { return !client.View().actors[2]; }));
+    CHECK(until([&] { return !server.View().actors[2]; }));
     now += kTimeout + 1;
     server.Tick(host, now, {});
     CHECK(!server.View().actors[0] && !server.View().actors[1] && !server.View().part);

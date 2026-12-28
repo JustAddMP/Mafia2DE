@@ -1,6 +1,6 @@
 # Mafia II: Definitive Edition — Co-op
 
-**0.2.0 development preview.** Press F8 for the UDP lobby and settings. Host a session
+**0.3.0 development preview.** Press F8 for the UDP lobby and settings. Host a session
 or join by IPv4 address, optionally followed by a port. Default UDP port 27961.
 The launcher supports --host, --join ADDRESS, --port PORT and --name NAME.
 Private sessions bind to loopback. Explicit hosts advertise a lobby on local
@@ -12,9 +12,11 @@ guests. After joining and readying up, each player must select FREE RIDE from
 the game's main menu. The lobby start message leaves mission loading to you.
 
 **Only tested offline.** Three simulated missions exchanged player and vehicle
-positions, facing and weather over UDP. Live game scripting support remains
-unverified. Remote players use fixed stand-ins. Shared missions, traffic,
-combat, passenger rides and Steam invites remain outside this preview.
+positions, facing, stealth stance, driver and passenger seats, and weather
+over UDP. The host arbitrates access to two named car stand-ins. Each client
+displays two fixed character stand-ins. Live game scripting support remains
+unverified. Shared missions, traffic, combat, custom outfits and Steam invites
+remain outside this preview.
 See [Free Ride sync](docs/free-ride-sync.md) for limits and verification.
 
 Build with submodules initialized and run build.cmd test on Windows.

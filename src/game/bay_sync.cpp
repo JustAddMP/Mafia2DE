@@ -225,7 +225,7 @@ std::string Mailbox::Encode(unsigned token, PlayerId local, const Scene& scene) 
         if (i == local) continue;
         const auto& actor = scene.actors[i];
         if (local >= kSlots || !actor || !Valid(*actor)) {
-            out << " 0 0 0 0 0 1 0 0 0 0";
+            out << " 0 0 0 0 0 1 0 0 0 0 0";
         } else {
             const auto car = actor->vehicle;
             const unsigned proxy = car == local + 1 ? 3 : car - (car > local + 1);
@@ -233,6 +233,11 @@ std::string Mailbox::Encode(unsigned token, PlayerId local, const Scene& scene) 
             for (auto v : actor->pos) out << ' ' << v;
             for (auto v : actor->dir) out << ' ' << v;
             out << ' ' << unsigned(actor->seat) << ' ' << proxy << ' ' << unsigned(actor->stealth);
+            // An occupied proxy may follow the driver only after the host grants this exact local seat.
+            const auto& self = scene.actors[local];
+            const bool aboard = self && actor->seat == 1 && self->vehicle == i + 1 &&
+                                self->seat >= 2 && self->seat <= 4;
+            out << ' ' << (aboard ? unsigned(self->seat) : 0u);
         }
     }
     return out.str() + "\n";

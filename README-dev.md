@@ -42,7 +42,7 @@ a fallback for this test only; they are not the target look.
 **Update notice** (since 2026-10-20): once per game start the dll asks `GET https://justaddmp.com/api/version/mafia2-de`
 (`{"mod":"mafia2-de","latest":null,...}` until Mafia II has a GitHub release; with one, `"latest":"v0.2.0"` and the
 release's url) on a thread of its own, 5 s per step (name lookup, connect, send, receive). When `latest` is newer
-than the mod's version (`modVersion` in `src/game/game_info.cpp`, now 0.2.0; pre-releases compare as in semver),
+than the mod's version (`modVersion` in `src/game/game_info.cpp`, now 0.3.0; pre-releases compare as in semver),
 both CO-OP pages (main menu and pause menu) show a line under their list:
 `UPDATE AVAILABLE: V0.2.0 AT JUSTADDMP.COM`. It is a copy of the game's own page notice - the line under THE
 STORY's list that warns when the game is not fully installed (`InstallWarningText`: its skin, small capitals, red,
