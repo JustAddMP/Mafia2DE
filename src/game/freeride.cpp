@@ -110,11 +110,7 @@ const char kStartSync[] = R"lua(      if io then
       end)lua";
 
 const char kSync[] = R"lua(
-function JamLocal(token)
-  local actor = game.game:GetActivePlayer()
-  if actor == nil then return end
-  local seat = 0
-  jamOwner = nil
+function JamVehicle(actor)
   if actor.GetOwner then
     local owner = actor:GetOwner()
     if owner then
@@ -122,14 +118,23 @@ function JamLocal(token)
       if owner.GetActualPlayerSeatIndex then
         local index = owner:GetActualPlayerSeatIndex()
         if index then
-          actor = owner
-          seat = 5
+          jamSeat = 5
           if index > 0 then
-            if index <= 4 then seat = index end
+            if index <= 4 then jamSeat = index end
           end
         end
       end
     end
+  end
+end
+
+function JamLocal(token)
+  local actor = game.game:GetActivePlayer()
+  if actor == nil then return end
+  jamSeat = 0
+  jamOwner = nil
+  if pcall(JamVehicle, actor) then
+    if jamSeat > 0 then actor = jamOwner end
   end
   local p = actor:GetPos()
   local dx = 0
@@ -143,7 +148,7 @@ function JamLocal(token)
       dz = d.z
     end
   end
-  local line = string.format("%d %d %d %.6f %.6f %.6f %.6f %.6f %.6f OK\n", token, jamPart, seat,
+  local line = string.format("%d %d %d %.6f %.6f %.6f %.6f %.6f %.6f OK\n", token, jamPart, jamSeat,
     p.x, p.y, p.z, dx, dy, dz)
   local out = io.open("@PATH@.out", "wb")
   if out then

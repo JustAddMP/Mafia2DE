@@ -1,5 +1,7 @@
 // Production transport, server policy, player samples, two stock proxy slots and local script mailbox.
 #include "game/bay_sync.h"
+#include "game/freeride.h"
+#include <iostream>
 #include "net/dedicated.h"
 #include <chrono>
 #include <cstdio>
@@ -12,7 +14,7 @@ using namespace game::bay;
 using namespace net;
 #define CHECK(x) do { if (!(x)) { std::printf("failed line %d: %s\n", __LINE__, #x); return 1; } } while (false)
 
-int main() {
+int main(int argc, char** argv) {
     const auto sample = Mailbox::Decode("42 5 1 10 20 30 0 1 0 OK", 42);
     CHECK(sample && sample->seat == 1 && sample->part == 5);
     CHECK(!Mailbox::Decode("41 5 1 10 20 30 0 1 0 OK", 42));
@@ -59,6 +61,41 @@ int main() {
         }
         return done();
     };
+    if (argc == 2 && std::string(argv[1]) == "--bridge") {
+        CHECK(one.Join(address) && until([&] { return one.IsActive(); }));
+        CHECK(two.Join(address) && until([&] { return two.IsActive(); }));
+        Mailbox files[3];
+        Sync* adapters[] = {&server, &client, &newcomer};
+        Session* peers[] = {&host, &one, &two};
+        for (PlayerId id = 0; id < 3; ++id) {
+            const auto path = "out/bay-fixture-" + std::to_string(id);
+            std::vector<uint8_t> chunk;
+            CHECK(game::freeride::BuildChunk(13417, chunk, nullptr, path));
+            std::ofstream out(path + ".luac", std::ios::binary);
+            CHECK(out.write(reinterpret_cast<const char*>(chunk.data()), chunk.size()));
+            files[id].Configure(path);
+            files[id].Reset();
+            CHECK(files[id].Publish(id, {}));
+        }
+        std::cout << "READY" << std::endl;
+        std::string line;
+        while (std::getline(std::cin, line) && line == "step") {
+            now += 0.05;
+            for (PlayerId id = 0; id < 3; ++id) {
+                auto& peer = *peers[id];
+                auto& adapter = *adapters[id];
+                adapter.SetClock(now);
+                peer.Poll();
+                adapter.Tick(peer, now, files[id].Read(now));
+                peer.Flush();
+                files[id].Publish(id, adapter.View());
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            std::cout << "OK" << std::endl;
+        }
+        for (auto& file : files) file.Reset();
+        return 0;
+    }
     server.Tick(host, now, sample);
     CHECK(server.View().part == 5 && server.View().actors[0]->seat == 1);
     CHECK(one.Join(address) && until([&] { return one.IsActive(); }));
