@@ -4,9 +4,10 @@ The mod gets into the game and puts a CO-OP entry into the game's own main menu 
 each opening a CO-OP page drawn by the game itself (HOST CO-OP GAME, FREE RIDE, JOIN FRIEND, JOIN BY IP, LOBBY,
 SETTINGS).
 FREE RIDE - on the main menu's CO-OP page and, since 2026-10-20, also as an entry of the main menu itself right
-after CO-OP - starts a single-player Free Ride in Empire Bay (the game's own free ride
-debug mission with our own script; code written, not tried in game yet - see "Free Ride" below); the other entries
-are visual placeholders. Press F8 for Core UDP host, join, passwords, ready and kick. Initialize external/core before building. Plan: [docs/PLAN.md](docs/PLAN.md). What we know about the game:
+after CO-OP - starts a local Free Ride mission in Empire Bay. Our
+[experimental sync adapter](docs/free-ride-sync.md) connects these missions
+using the active Core session. The in-game bindings still need live validation.
+Other menu entries are visual placeholders. Press F8 for Core UDP host, join, passwords, ready and kick. Initialize external/core before building. Plan: [docs/PLAN.md](docs/PLAN.md). What we know about the game:
 [docs/re-notes.md](docs/re-notes.md). First in-game test: [docs/test-2026-10-18-menu-launch.md](docs/test-2026-10-18-menu-launch.md)
 (main menu CO-OP entry and page work and look like the game's own; pause menu not reached yet).
 
@@ -41,7 +42,7 @@ a fallback for this test only; they are not the target look.
 **Update notice** (since 2026-10-20): once per game start the dll asks `GET https://justaddmp.com/api/version/mafia2-de`
 (`{"mod":"mafia2-de","latest":null,...}` until Mafia II has a GitHub release; with one, `"latest":"v0.2.0"` and the
 release's url) on a thread of its own, 5 s per step (name lookup, connect, send, receive). When `latest` is newer
-than the mod's version (`modVersion` in `src/game/game_info.cpp`, now 0.1.0; pre-releases compare as in semver),
+than the mod's version (`modVersion` in `src/game/game_info.cpp`, now 0.2.0; pre-releases compare as in semver),
 both CO-OP pages (main menu and pause menu) show a line under their list:
 `UPDATE AVAILABLE: V0.2.0 AT JUSTADDMP.COM`. It is a copy of the game's own page notice - the line under THE
 STORY's list that warns when the game is not fully installed (`InstallWarningText`: its skin, small capitals, red,
