@@ -1,14 +1,17 @@
 # Mafia II: Definitive Edition — Co-op
 
-**Status: early work.** The first build puts a CO-OP entry into the game's own main and pause menus (the game
-draws the CO-OP page itself, in its own style); hosting and joining do not work yet. Tested in game on 2026-10-18:
-the main menu's CO-OP entry and page work and look like the game's own menus; the pause menu is not tested yet.
-Next to be tested: FREE RIDE on the CO-OP page starts a single-player free roam in Empire Bay (the game's own free
-ride mission with our own script; summer day for now).
+**0.1.0 development preview.** Press F8 for the UDP lobby and settings. Host a session
+or join by IPv4 address, optionally followed by a port. Default UDP port 27961.
+The launcher supports --host, --join ADDRESS, --port PORT and --name NAME.
+Private sessions bind to loopback. Explicit hosts advertise a lobby on local
+networks over UDP 27962. Use a trusted network.
 
-This will be a co-op mod for Mafia II: Definitive Edition, built on the shared
-[JustAddMP core](https://github.com/JustAddMP/core) framework, the same way as
-[Mafia: Definitive Edition — Co-op](https://github.com/JustAddMP/MafiaDE).
+The shared Core handles matching builds, passwords, connection state, ready
+status and kicks. Live gameplay has not been tested on this build. Empire Bay
+Free Ride is single-player. Shared player avatars, vehicles, missions and
+Steam invites are still under development.
+
+Build with submodules initialized and run build.cmd test on Windows.
 
 Developers: [README-dev.md](README-dev.md) (build, launch, test), [docs/PLAN.md](docs/PLAN.md),
 [docs/re-notes.md](docs/re-notes.md).

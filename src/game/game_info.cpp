@@ -13,20 +13,22 @@ constexpr GameBuild kBuilds[] = {
 
 constexpr GameInfo kInfo = {
     .modName = "Mafia2Coop",
-    .modVersion = "0.0.1",
-    .updateId = "mafia2-de",
+    .modVersion = "0.1.0",
     .launcherName = L"Mafia2Coop.exe",
     .dllName = L"mafia2coop.dll",
     .iniName = L"Mafia2Coop.ini",
     .logPrefix = L"mafia2coop",
     .envPrefix = "MAFIA2COOP_",
     .defaultPort = 27961,
+    .steamStatus = "Mafia II co-op",
     .gameName = "Mafia II: Definitive Edition",
     .gameExe = L"pc\\Mafia II Definitive Edition.exe",
     .steamAppId = 1030830,
     .steamInstallDir = L"Mafia II Definitive Edition",
+    .gameArgs = L"",
     .builds = kBuilds,
     .buildCount = sizeof(kBuilds) / sizeof(kBuilds[0]),
+    .updateId = "mafia2-de",
 };
 
 }  // namespace

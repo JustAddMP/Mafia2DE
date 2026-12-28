@@ -1,7 +1,4 @@
-// Copied from JustAddMP core 8c9c0fd src/dll/coop_ui.cpp: the same panels, look and input. Mafia II DE changes
-// (menu-only build): dll/coop.h is a stand-in without networking, no compat or start banner, the CO-OP panel
-// lists LOBBY while not in a session (the lobby is otherwise only reachable from a session), the hotkey toggles the
-// CO-OP panel, and the settings note says the settings are not saved.
+// Mafia II lobby, settings and direct UDP connection panels.
 #include "dll/coop_ui.h"
 
 #include "core/log.h"
@@ -1071,9 +1068,9 @@ void DrawFriends(render::DrawList& d, float W, float H, float s) {
     // the message under the title
     std::string msg, hint;
     const std::string game = Upper(GetGameInfo().gameName);
-    if (!fl.steamReady) {  // menu-only build: always
+    if (!fl.steamReady) {
         msg = "NOT AVAILABLE YET";
-        hint = "This build only shows the co-op menus. Joining friends comes in a later version.";
+        hint = "Use JOIN BY IP for UDP sessions. Steam invites are unavailable.";
     } else if (!fl.available) {
         msg = "CANNOT READ YOUR STEAM FRIENDS LIST";
         hint = "Open the Steam friends list and choose Join Game on a friend who is hosting.";

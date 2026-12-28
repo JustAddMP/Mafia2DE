@@ -1,4 +1,3 @@
-// No-network stand-in for core's Coop (see coop.h): the menus render and react, nothing connects.
 #include "dll/coop.h"
 
 #include "core/log.h"
@@ -6,17 +5,28 @@
 #include <windows.h>
 
 #include <deque>
+#include <memory>
+#include <cstdlib>
+#include <utility>
+#include "net/dedicated.h"
+#include "net/discovery.h"
 
 namespace mc {
 namespace {
 
-constexpr char kNotYet[] = "Not available yet: this build only shows the co-op menus in Mafia II.";
+constexpr char kNotYet[] = "This build supports UDP lobbies. Shared game simulation and Steam invites are unavailable.";
 
 struct State {
     std::deque<Coop::Notice> notices;
     std::string name;         // CO-OP SETTINGS > NAME (memory only)
     std::string lastAddress;  // JOIN BY IP prefill
-    bool password = false;
+    std::string password, joinPassword;
+    std::unique_ptr<net::UdpTransport> socket;
+    std::unique_ptr<net::Session> session;
+    std::unique_ptr<net::Discovery> browser;
+    net::Lobby lobby;
+    bool prompt = false;
+    uint16_t port = 27961;
     int lobbyMode = 0;
 };
 
@@ -42,16 +52,88 @@ std::string WindowsUser() {
 
 }  // namespace
 
-void Coop::Init() { MC_LOG_INFO("coop: menu-only build: no networking, no Steam (HOST / JOIN show a notice)"); }
-void Coop::Tick(float) {}
-
-void Coop::Host() { NotAvailable("HOST CO-OP GAME"); }
-void Coop::JoinAddress(const std::string& address) {
-    S().lastAddress = address;
-    MC_LOG_INFO("coop: JOIN BY IP '%s'", address.c_str());
-    NotAvailable("CONNECT");
+namespace {
+void Stop() {
+    auto& s = S();
+    s.browser.reset();
+    s.lobby.Detach();
+    if (s.session) s.session->Leave();
+    s.session.reset();
+    s.socket.reset();
+    s.prompt = false;
 }
-void Coop::Leave() { NotAvailable("LEAVE"); }
+
+void Begin(bool host, bool solo = false) {
+    auto& s = S();
+    Stop();
+    net::UdpOptions opt;
+    opt.defaultPort = GetGameInfo().defaultPort;
+    opt.loopbackOnly = solo || std::getenv("MAFIA2COOP_LOOPBACK") != nullptr;
+    s.socket = std::make_unique<net::UdpTransport>(opt);
+    auto cfg = net::NativeConfig(Coop::EffectiveName());
+    cfg.password = host ? s.password : s.joinPassword;
+    cfg.privateHost = solo;
+    s.session = std::make_unique<net::Session>(*s.socket, cfg);
+    s.session->authorizeApp = [](uint16_t id, net::PlayerId from, net::PlayerId to,
+                                 auto, net::Reliability channel) {
+        if (channel != net::Reliability::Reliable) return false;
+        return from == net::kHostPlayer ? id == net::Lobby::kMsgState && to == net::kAllPlayers :
+            id == net::Lobby::kMsgReady && to == net::kHostPlayer;
+    };
+    s.lobby.Attach(*s.session);
+    if (!(host ? s.session->Host(solo ? 0 : s.port) : s.session->Join(s.lastAddress))) {
+        s.notices.push_back({"CO-OP", s.session->LastError(), true});
+        Stop();
+        return;
+    }
+    if (host && !solo) {
+        s.browser = std::make_unique<net::Discovery>();
+        s.browser->Open(!opt.loopbackOnly, s.socket->BoundPort(), "mafia2-de", "Mafia II Lobby",
+                        GetGameInfo().modVersion, cfg.maxPlayers, "Lobby");
+    }
+}
+}
+
+void Coop::Init() {
+    auto& s = S();
+    if (auto value = std::getenv("MAFIA2COOP_PORT")) {
+        char* end = nullptr;
+        long port = std::strtol(value, &end, 10);
+        if (*value && !*end && port >= 0 && port <= 65535) s.port = static_cast<uint16_t>(port);
+    }
+    if (auto name = std::getenv("MAFIA2COOP_NAME")) s.name = name;
+    if (auto pw = std::getenv("MAFIA2COOP_PASSWORD")) s.password = s.joinPassword = pw;
+    if (auto address = std::getenv("MAFIA2COOP_JOIN")) JoinAddress(address);
+    else if (std::getenv("MAFIA2COOP_HOST")) Host();
+    else Begin(true, true);
+}
+void Coop::Tick(float) {
+    auto& s = S();
+    if (!s.session) return;
+    s.session->Poll();
+    if (s.session->State() == net::SessionState::Disconnected) {
+        if (s.session->NeedsPassword()) {
+            if (!s.prompt) s.prompt = true;
+            s.lobby.Detach();
+            s.session.reset();
+            s.socket.reset();
+        } else {
+            s.notices.push_back({"CO-OP", s.session->LastError(), true});
+            Leave();
+        }
+        return;
+    }
+    s.lobby.Tick();
+    s.session->Flush();
+    if (s.browser) s.browser->Poll(static_cast<int>(s.session->Players().size()));
+}
+void Coop::Host() { Begin(true); }
+void Coop::JoinAddress(const std::string& address) {
+    if (S().lastAddress != address && !S().lastAddress.empty()) S().joinPassword.clear();
+    S().lastAddress = address;
+    Begin(false);
+}
+void Coop::Leave() { Begin(true, true); }
 bool Coop::InviteFriends() {
     NotAvailable("INVITE FRIENDS");
     return false;
@@ -68,15 +150,15 @@ bool Coop::JoinFriend(uint64_t) {
     return false;
 }
 void Coop::SetPassword(const std::string& password) {
-    // Shown in the panel (lock marker, CHANGE / CLEAR PASSWORD) so those rows can be tried; never used.
-    S().password = !password.empty();
-    MC_LOG_INFO("coop: password %s (menu-only build: not used)", S().password ? "set" : "cleared");
+    S().password = password;
+    if (S().session && S().session->IsHost()) S().session->SetPassword(password);
 }
-bool Coop::PopPasswordPrompt() { return false; }
-void Coop::RetryWithPassword(const std::string&) { NotAvailable("PASSWORD CONNECT"); }
-bool Coop::Kick(uint8_t, bool) { return false; }
-
-void Coop::SetReady(bool) { NotAvailable("READY"); }
+bool Coop::PopPasswordPrompt() { return std::exchange(S().prompt, false); }
+void Coop::RetryWithPassword(const std::string& pw) { S().joinPassword = pw; Begin(false); }
+bool Coop::Kick(uint8_t id, bool ban) {
+    return S().session && (ban ? S().session->KickAndBan(id) : S().session->Kick(id));
+}
+void Coop::SetReady(bool ready) { S().lobby.SetReady(ready); }
 void Coop::SetLobbyMode(int mode) { S().lobbyMode = mode; }
 bool Coop::StartGame(bool) {
     NotAvailable("START");
@@ -98,8 +180,27 @@ void Coop::SetName(const std::string& name) {
 Coop::Info Coop::GetInfo() {
     Info i;
     i.lastAddress = S().lastAddress;
-    i.passwordSet = S().password;
+    i.passwordSet = !S().password.empty();
     i.lobbyMode = S().lobbyMode;
+    auto& s = S();
+    if (!s.session || s.session->IsPrivate()) return i;
+    auto& session = *s.session;
+    i.phase = session.IsHost() ? Phase::Hosting : session.IsActive() ? Phase::Connected : Phase::Joining;
+    i.port = s.socket->BoundPort();
+    i.target = session.IsHost() ? "" : s.lastAddress;
+    i.allReady = s.lobby.AllReady();
+    i.ready = s.lobby.Ready(session.LocalId());
+    i.reconnecting = session.IsReconnecting();
+    for (const auto& player : session.Players()) {
+        PlayerRow row;
+        row.id = player.id;
+        row.name = player.name;
+        row.host = player.id == net::kHostPlayer;
+        row.you = player.id == session.LocalId();
+        row.ready = s.lobby.Ready(player.id);
+        row.pingMs = static_cast<int>(player.rttMs);
+        i.players.push_back(row);
+    }
     return i;
 }
 

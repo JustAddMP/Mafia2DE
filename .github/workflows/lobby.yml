@@ -1,0 +1,14 @@
+name: Lobby checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - run: .\build.cmd test
+        env:
+          CL: /MP4

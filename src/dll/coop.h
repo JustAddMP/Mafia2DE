@@ -1,9 +1,5 @@
 #pragma once
-// Stand-in for JustAddMP core's Coop (src/dll/coop.h): the same interface the co-op panels (dll/coop_ui.cpp) call,
-// but with no networking at all. This build only renders the co-op menus over Mafia II: Definitive Edition; there
-// is never a session (phase stays Idle), and every action that would host, join or invite tells the player that it
-// is not available yet (a banner) and logs it. The player name lives in memory only.
-// When the game moves onto core, this file goes away and coop_ui.cpp is core's again.
+// Mafia II panel adapter for Core UDP sessions and lobbies.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -15,7 +11,7 @@ public:
     static void Init();
     static void Tick(float dt);
 
-    // ---- actions (each one only shows "not available yet") ----
+    // ---- actions ----
     static void Host();
     static void JoinAddress(const std::string& address);
     static void Leave();

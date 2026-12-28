@@ -1,8 +1,4 @@
-// menu_nav: the co-op panels of the menu-only build without the game: the hotkey opens and closes the CO-OP panel,
-// its entries (HOST, JOIN FRIEND, JOIN BY IP, SET PASSWORD, LOBBY, SETTINGS, BACK), keyboard navigation into each
-// sub-panel and back, the JOIN BY IP text box, the settings rows, and that HOST / CONNECT only report "not available
-// yet" (no session). Keys are injected as the window's messages would be (dll/ui_input.h InjectEvent).
-// Exits non-zero on any failure.
+// Offline panel navigation with loopback-only hosting.
 #include "dll/coop.h"
 #include "dll/coop_ui.h"
 #include "dll/mod.h"
@@ -66,6 +62,8 @@ GameModule& GetGameModule() { return g_module; }
 }  // namespace mc
 
 int main() {
+    _putenv_s("MAFIA2COOP_PORT", "0");
+    _putenv_s("MAFIA2COOP_LOOPBACK", "1");
     mc::Coop::Init();
     mc::CoopUi::Init();
     Tick();
@@ -88,7 +86,8 @@ int main() {
     Hotkey();
     Key(VK_RETURN);
     Check(!mc::CoopUi::PanelOpen(), "HOST closes the panel", D());
-    Check(mc::Coop::GetInfo().phase == mc::Coop::Phase::Idle, "HOST starts no session");
+    Check(mc::Coop::GetInfo().phase == mc::Coop::Phase::Hosting, "HOST starts a session");
+    mc::Coop::Leave();
 
     // JOIN FRIEND: its panel, "not available yet", BACK returns to the CO-OP panel
     Hotkey();
@@ -104,14 +103,15 @@ int main() {
     Key(VK_DOWN);
     Key(VK_RETURN);
     Check(Has("panel join by IP"), "JOIN BY IP opens the text box", D());
-    Type("10.0.0.79");
+    Type("127.0.0.19");
     Key(VK_BACK);
     Type("8");
     Key(VK_RETURN);
     Check(!mc::CoopUi::PanelOpen(), "Enter in the text box connects (closes the box)", D());
-    Check(mc::Coop::GetInfo().lastAddress == "10.0.0.78", "typed address reached JoinAddress",
+    Check(mc::Coop::GetInfo().lastAddress == "127.0.0.18", "typed address reached JoinAddress",
           mc::Coop::GetInfo().lastAddress);
-    Check(mc::Coop::GetInfo().phase == mc::Coop::Phase::Idle, "CONNECT starts no session");
+    Check(mc::Coop::GetInfo().phase == mc::Coop::Phase::Joining, "CONNECT enters handshake");
+    mc::Coop::Leave();
 
     // LOBBY: its panel with SETTINGS and BACK
     Hotkey();
